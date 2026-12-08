@@ -18,6 +18,7 @@ const (
 
 	AttributeLocal     = "local"
 	AttributeRemote    = "remote"
+	AttributeCloud     = "cloud"
 	AttributeCreated   = "created"
 	AttributeUncreated = "uncreated"
 	AttributeUpToDate  = "up-to-date"

@@ -25,6 +25,8 @@ func (c *CLI) instanceCmd() *cobra.Command {
 	cmd.AddCommand(c.instanceBackupCmd())
 	cmd.AddCommand(c.instanceImportCmd())
 	cmd.AddCommand(c.instanceUpgradeCmd())
+	cmd.AddCommand(c.instanceHibernateCmd())
+	cmd.AddCommand(c.instanceDehibernateCmd())
 	return cmd
 }
 

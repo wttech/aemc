@@ -28,6 +28,7 @@ type CheckOpts struct {
 	StatusStopped   StatusStoppedChecker
 	AwaitStopped    AwaitChecker
 	LoginPage       PathHTTPChecker
+	CloudHealth     PathHTTPChecker
 }
 
 func NewCheckOpts(manager *InstanceManager) *CheckOpts {
@@ -51,6 +52,7 @@ func NewCheckOpts(manager *InstanceManager) *CheckOpts {
 	result.AwaitStopped = NewAwaitChecker(result, "stopped")
 	result.Unreachable = NewReachableChecker(result, false)
 	result.LoginPage = NewLoginPageChecker(result)
+	result.CloudHealth = NewCloudHealthChecker(result)
 
 	return result
 }
@@ -173,6 +175,7 @@ func (im *InstanceManager) AwaitStarted(instances []Instance) error {
 			im.CheckOpts.AwaitStarted,
 			im.CheckOpts.Reachable,
 			im.CheckOpts.LoginPage,
+			im.CheckOpts.CloudHealth,
 		}
 	} else {
 		checkers = []Checker{
@@ -182,6 +185,7 @@ func (im *InstanceManager) AwaitStarted(instances []Instance) error {
 			im.CheckOpts.EventStable,
 			im.CheckOpts.Installer,
 			im.CheckOpts.LoginPage,
+			im.CheckOpts.CloudHealth,
 			im.CheckOpts.ComponentStable,
 		}
 	}

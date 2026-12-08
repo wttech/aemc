@@ -7,8 +7,9 @@ How to move a project from one major version to the next is described in [UPGRAD
 
 ### Added
 
+- `aem instance hibernate` and `aem instance dehibernate` put AEM as a Cloud Service sandbox environments to sleep and wake them (experimental). `aem instance list` shows the state of a cloud instance's tier, and a command on a hibernated environment says how to wake it, or wakes it with `instance.cloud.dehibernate.auto`. See [README](README.md#aem-as-a-cloud-service-hibernation).
 - Instance `credentials` with `type: basic | bearer | ims`, connecting to AEM as a Cloud Service with an AEM technical account (OAuth Server-to-Server or legacy JWT) or a Local Development Token from the AEM Developer Console. See [README](README.md#instance-credentials).
-- AEM as a Cloud Service instances are recognized by their Adobe-managed host or by `ims` or `bearer` credentials: OSGi commands report that the OSGi Web Console is not available, instance checks are limited to reachability and the login page, and ad hoc URLs of authors get the author role.
+- AEM as a Cloud Service instances are recognized by their Adobe-managed host or by `ims` or `bearer` credentials: OSGi commands report that the OSGi Web Console is not available, instance checks are limited to reachability and the health probe (`/system/probes/health`), and ad hoc URLs of authors get the author role.
 
 ### Changed
 

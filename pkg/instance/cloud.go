@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"fmt"
 	"regexp"
 )
 
@@ -21,6 +22,7 @@ type CloudHost struct {
 	Service       CloudService
 	ProgramID     string
 	EnvironmentID string
+	Suffix        string // e.g. '-cmstg' on stage Experience Cloud, empty in production
 }
 
 // ParseCloudHost recognizes Adobe-managed AEM as a Cloud Service host names; custom domains are not recognized.
@@ -29,7 +31,17 @@ func ParseCloudHost(hostname string) (CloudHost, bool) {
 	if match == nil {
 		return CloudHost{}, false
 	}
-	return CloudHost{Service: CloudService(match[1]), ProgramID: match[2], EnvironmentID: match[3]}, true
+	return CloudHost{Service: CloudService(match[1]), ProgramID: match[2], EnvironmentID: match[3], Suffix: match[4]}, true
+}
+
+// Environment names the environment as Adobe does in host names, e.g. 'p123-e456'.
+func (h CloudHost) Environment() string {
+	return fmt.Sprintf("p%s-e%s", h.ProgramID, h.EnvironmentID)
+}
+
+// AuthorURL is the author of the same environment, which also serves the AEM Developer Console API for every tier.
+func (h CloudHost) AuthorURL() string {
+	return fmt.Sprintf("https://%s-%s%s.adobeaemcloud.com", CloudServiceAuthor, h.Environment(), h.Suffix)
 }
 
 // Role maps the tier to the instance role: preview serves published content, so it is publish-kind.

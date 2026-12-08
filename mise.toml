@@ -63,6 +63,10 @@ run = "go test -count=1 -tags=int_test ./..."
 description = "Run tests against AEM as a Cloud Service (require AEM_CLOUD_AUTHOR_HTTP_URL and AEM_CLOUD_CREDENTIALS_FILE)"
 run = "go test -count=1 -tags=cloud_test ./..."
 
+[tasks."test:cloud:slow"]
+description = "Hibernate and wake the AEM as a Cloud Service sandbox environment of AEM_CLOUD_AUTHOR_HTTP_URL (about 20 minutes)"
+run = "go test -count=1 -timeout=45m -tags=cloud_test,cloud_slow_test -run=TestCloudHibernationCycle -v ./pkg/"
+
 [tasks.vet]
 description = "Run go vet"
 run = "go vet ./..."

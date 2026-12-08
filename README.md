@@ -75,6 +75,7 @@ Its seamless integration with Terraform, Pulumi, and Ansible enhances automation
 - [Concepts](#concepts)
   - [Local vs Remote Instances](#local-vs-remote-instances)
   - [Instance Credentials](#instance-credentials)
+  - [AEM as a Cloud Service Hibernation](#aem-as-a-cloud-service-hibernation)
   - [Instance ID Naming Convention](#instance-id-naming-convention)
     - [Example Instance IDs](#example-instance-ids)
     - [Using Instance IDs](#using-instance-ids)
@@ -785,11 +786,27 @@ instance:
 
 Exactly one of `file` and `json` (or `file` and `token`) is set; the other stays empty. Keep secrets out of the config file: it only references environment variables, set e.g. in `.env` or as CI variables. The `credentials` block itself stays in the config file; environment variables fill its values but cannot add it.
 
-- `ims` tokens are obtained from Adobe IMS once per run and renewed when AEM rejects them. Grant the technical account a group in AEM, otherwise it sees no packages and cannot install any.
+- `ims` tokens are obtained from Adobe IMS once per run and renewed when AEM rejects them. Grant the technical account write access, otherwise it sees no packages and cannot install any: add it to the "AEM Administrators" product profile of the environment in the Adobe Admin Console (AEM syncs the group within minutes), or to a group in AEM itself.
 - A `bearer` token is never renewed: when it expires, AEM Compose says so; get a new one in the AEM Developer Console.
 - With `ims` or `bearer`, TLS is always verified, regardless of `instance.http.ignore_ssl_errors`.
-- AEM as a Cloud Service is recognized by its Adobe-managed host (`author-p…-e….adobeaemcloud.com`), or by `ims` or `bearer` credentials, e.g. for a publish behind a custom domain. It has no OSGi Web Console (`/system/console`), so OSGi commands report that, and instance checks are limited to reachability and the login page.
+- AEM as a Cloud Service is recognized by its Adobe-managed host (`author-p…-e….adobeaemcloud.com`), or by `ims` or `bearer` credentials, e.g. for a publish behind a custom domain. It has no OSGi Web Console (`/system/console`), so OSGi commands report that, and instance checks are limited to reachability and the health probe (`/system/probes/health`), which author and publish both serve.
 - The top-level `user` and `password` of an instance still work as `basic` credentials until the next major version; setting them together with `credentials` is an error.
+
+## AEM as a Cloud Service Hibernation
+
+Sandbox environments hibernate when unused. AEM Compose puts them to sleep and wakes them, acting once per environment for the selected instances:
+
+```shell
+aem instance hibernate --await
+aem instance dehibernate --await                # waits for the whole release, then for the instances
+aem instance dehibernate --await --until author # waits for the author only (about 5 minutes instead of 11)
+```
+
+`aem instance list` shows the state of each cloud instance's tier (`running`, `starting`, `degraded`, `hibernated`) among its attributes.
+
+A hibernated environment answers every request with Adobe's hibernation page, so a command on it fails with a message saying how to wake it. With `instance.cloud.dehibernate.auto: true`, AEM Compose wakes the environment itself and repeats the request.
+
+This is experimental: Adobe offers no public API for hibernation, so AEM Compose uses the AEM Developer Console API on the author host, as the AEM Developer Console does. When Adobe moves it, set `instance.cloud.devconsole.path` to the new base path. The environment is found from the Adobe-managed host of an instance, so it is unknown for an instance behind a custom domain.
 
 ## Instance ID Naming Convention
 

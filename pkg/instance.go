@@ -7,6 +7,7 @@ import (
 	"github.com/fatih/color"
 	log "github.com/sirupsen/logrus"
 	"github.com/wttech/aemc/pkg/common/fmtx"
+	"github.com/wttech/aemc/pkg/devconsole"
 	"github.com/wttech/aemc/pkg/instance"
 	"golang.org/x/exp/maps"
 	nurl "net/url"
@@ -46,15 +47,40 @@ type InstanceState struct {
 	HealthChecks []string `yaml:"health_checks" json:"healthChecks"`
 }
 
+// State reads the instance as shown to the user. The tier state of a cloud instance is read only here, not in Attributes,
+// so formatting or logging an instance never calls the AEM Developer Console API.
 func (i Instance) State() InstanceState {
+	attributes := i.Attributes()
+	phase := i.cloudTierPhase()
+	if phase != "" {
+		attributes = append(attributes, phase)
+	}
+	var healthChecks []string
+	if phase == devconsole.TierHibernated {
+		healthChecks = []string{"skipped: environment hibernated"} // checking would wake it with 'instance.cloud.dehibernate.auto'
+	} else {
+		healthChecks = i.HealthChecks()
+	}
 	return InstanceState{
 		ID:           i.id,
 		URL:          i.http.BaseURL(),
 		AemVersion:   i.AemVersion(),
-		Attributes:   i.Attributes(),
+		Attributes:   attributes,
 		RunModes:     i.RunModes(),
-		HealthChecks: i.HealthChecks(),
+		HealthChecks: healthChecks,
 	}
+}
+
+// cloudTierPhase is the state of a cloud instance's tier, empty for other instances or when it cannot be read.
+func (i Instance) cloudTierPhase() string {
+	if !i.IsCloud() {
+		return ""
+	}
+	environment, err := i.CloudEnvironment()
+	if err != nil {
+		return ""
+	}
+	return environment.tierPhase()
 }
 
 func (i Instance) ID() string {
@@ -297,6 +323,9 @@ func (i Instance) Attributes() []string {
 		}
 	} else {
 		result = append(result, instance.AttributeRemote)
+		if i.IsCloud() {
+			result = append(result, instance.AttributeCloud)
+		}
 	}
 	return result
 }
@@ -310,6 +339,7 @@ func (i Instance) HealthChecks() []string {
 			i.manager.CheckOpts.EventStable,
 			i.manager.CheckOpts.Installer,
 			i.manager.CheckOpts.LoginPage,
+			i.manager.CheckOpts.CloudHealth,
 			i.manager.CheckOpts.ComponentStable,
 		}
 		for _, check := range checks {
@@ -354,9 +384,9 @@ func (i Instance) MarshalText() string {
 	props := map[string]any{
 		"http url":      state.URL,
 		"attributes":    state.Attributes,
-		"aem version":   i.AemVersion(),
-		"health checks": i.HealthChecks(),
-		"run modes":     i.RunModes(),
+		"aem version":   state.AemVersion,
+		"health checks": state.HealthChecks,
+		"run modes":     state.RunModes,
 	}
 	if i.IsLocal() {
 		l := i.Local()

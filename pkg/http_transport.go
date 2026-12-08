@@ -1,10 +1,13 @@
 package pkg
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+
+	log "github.com/sirupsen/logrus"
 
 	"github.com/wttech/aemc/pkg/ims"
 	"github.com/wttech/aemc/pkg/instance"
@@ -24,6 +27,14 @@ func (t *instanceTransport) RoundTrip(request *http.Request) (*http.Response, er
 	if t.instance.IsCloud() && strings.HasPrefix(request.URL.Path, ConsolePath) {
 		return nil, fmt.Errorf("the OSGi Web Console (%s) is not available on AEM as a Cloud Service", ConsolePath)
 	}
+	response, err := t.authorize(request)
+	if err != nil {
+		return nil, err
+	}
+	return t.recognizeHibernation(request, response)
+}
+
+func (t *instanceTransport) authorize(request *http.Request) (*http.Response, error) {
 	if request.Header.Get("Authorization") != "" {
 		return t.base.RoundTrip(request)
 	}
@@ -69,6 +80,49 @@ func (t *instanceTransport) sendWithToken(request *http.Request, source *ims.Cac
 	authorized := request.Clone(request.Context())
 	token.SetAuthHeader(authorized)
 	return t.base.RoundTrip(authorized)
+}
+
+// hibernationPageMaxSize bounds Adobe's hibernation page (about 1 kB), so larger pages are passed on without being read.
+const hibernationPageMaxSize = 8 * 1024
+
+// recognizeHibernation turns Adobe's hibernation page into a HibernatedError.
+// A hibernated environment answers 200 with that page on every path, so a status code never signals it.
+// Only a small HTML page carrying the marker is read, and the release state confirms it; otherwise the response is passed on intact.
+func (t *instanceTransport) recognizeHibernation(request *http.Request, response *http.Response) (*http.Response, error) {
+	cv := t.instance.manager.aem.config.Values()
+	if response.StatusCode != http.StatusOK || !strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") || response.ContentLength > hibernationPageMaxSize {
+		return response, nil
+	}
+	if strings.HasPrefix(request.URL.Path, cv.GetString("instance.cloud.devconsole.path")) {
+		return response, nil
+	}
+	environment, err := t.instance.CloudEnvironment()
+	if err != nil {
+		return response, nil
+	}
+	head, err := io.ReadAll(io.LimitReader(response.Body, hibernationPageMaxSize+1))
+	if err != nil {
+		closeBody(response)
+		return nil, err
+	}
+	response.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(head), response.Body), response.Body}
+	marker := strings.ToLower(cv.GetString("instance.cloud.hibernation.marker"))
+	if len(head) > hibernationPageMaxSize || marker == "" || !strings.Contains(strings.ToLower(string(head)), marker) {
+		return response, nil
+	}
+	sleeping, err := environment.sleeping()
+	if err != nil {
+		log.Debugf("%s > response looks like the hibernation page, but the release state cannot confirm it: %s", t.instance.IDColor(), err)
+		return response, nil
+	}
+	if sleeping == nil {
+		return response, nil
+	}
+	closeBody(response)
+	return nil, sleeping
 }
 
 func unauthorizedError(credentialsType instance.CredentialsType) error {

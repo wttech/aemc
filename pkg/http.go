@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"github.com/go-resty/resty/v2"
+	log "github.com/sirupsen/logrus"
 	"github.com/wttech/aemc/pkg/instance"
 	"net/http"
 	nurl "net/url"
@@ -33,7 +34,28 @@ func (h *HTTP) Client() *resty.Client {
 	client.SetDisableWarn(cv.GetBool("instance.http.disable_warn"))
 	client.OnRequestLog(redactRequestLog)
 	client.OnResponseLog(redactResponseLog)
+	if h.instance.IsCloud() && cv.GetBool("instance.cloud.dehibernate.auto") {
+		client.SetRetryCount(1)
+		client.AddRetryCondition(h.wakeHibernated)
+	}
 	return client
+}
+
+// wakeHibernated wakes a hibernated environment and lets resty send the request again.
+// It runs between attempts, outside the request timeout, as waking takes minutes.
+func (h *HTTP) wakeHibernated(_ *resty.Response, err error) bool {
+	if _, ok := asHibernatedError(err); !ok {
+		return false
+	}
+	environment, envErr := h.instance.CloudEnvironment()
+	if envErr != nil {
+		return false
+	}
+	if wakeErr := environment.wake(); wakeErr != nil {
+		log.Errorf("%s > cannot wake the environment: %s", h.instance.IDColor(), wakeErr)
+		return false
+	}
+	return true
 }
 
 // Transport authorizes requests with the instance credentials; usable by raw net/http clients too.

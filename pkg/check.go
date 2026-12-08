@@ -55,11 +55,13 @@ type CheckSpec struct {
 	Skip      bool // occasionally skip checking e.g. due to performance reasons
 	Mandatory bool // indicates if next checks should be skipped if that particular one fails
 	Cloud     bool // indicates if the check works on AEM as a Cloud Service (without the OSGi Web Console)
+	CloudOnly bool // indicates if the check works only on AEM as a Cloud Service
 }
 
 // Applies tells whether the check runs for the instance.
 func (s CheckSpec) Applies(instance Instance) bool {
-	return !s.Skip && (s.Cloud || !instance.IsCloud())
+	cloud := instance.IsCloud()
+	return !s.Skip && (s.Cloud || !cloud) && (!s.CloudOnly || cloud)
 }
 
 func NewAwaitChecker(opts *CheckOpts, expectedState string) AwaitChecker {
@@ -447,6 +449,7 @@ func (c ReachableHTTPChecker) Check(_ CheckContext, instance Instance) CheckResu
 	}
 }
 
+// NewLoginPageChecker checks AEM outside AEM as a Cloud Service, whose publish tier does not serve the login page.
 func NewLoginPageChecker(opts *CheckOpts) PathHTTPChecker {
 	cv := opts.manager.aem.config.Values()
 	return NewPathReadyChecker(opts, cv.GetBool("instance.check.login_page.skip"),
@@ -455,6 +458,20 @@ func NewLoginPageChecker(opts *CheckOpts) PathHTTPChecker {
 		cv.GetInt("instance.check.login_page.status_code"),
 		cv.GetString("instance.check.login_page.contained_text"),
 	)
+}
+
+// NewCloudHealthChecker checks AEM as a Cloud Service through its health probe, served by author and publish alike.
+func NewCloudHealthChecker(opts *CheckOpts) PathHTTPChecker {
+	cv := opts.manager.aem.config.Values()
+	checker := NewPathReadyChecker(opts, cv.GetBool("instance.check.cloud_health.skip"),
+		"health probe",
+		cv.GetString("instance.check.cloud_health.path"),
+		cv.GetInt("instance.check.cloud_health.status_code"),
+		cv.GetString("instance.check.cloud_health.contained_text"),
+	)
+	checker.Cloud = true
+	checker.CloudOnly = true
+	return checker
 }
 
 func NewPathReadyChecker(opts *CheckOpts, skip bool, name string, path string, statusCode int, containedText string) PathHTTPChecker {
@@ -471,11 +488,13 @@ func NewPathReadyChecker(opts *CheckOpts, skip bool, name string, path string, s
 }
 
 func (c PathHTTPChecker) Spec() CheckSpec {
-	return CheckSpec{Skip: c.Skip, Mandatory: false, Cloud: true}
+	return CheckSpec{Skip: c.Skip, Mandatory: false, Cloud: c.Cloud, CloudOnly: c.CloudOnly}
 }
 
 type PathHTTPChecker struct {
 	Skip           bool
+	Cloud          bool
+	CloudOnly      bool
 	Name           string
 	Path           string
 	RequestTimeout time.Duration
@@ -485,6 +504,12 @@ type PathHTTPChecker struct {
 
 func (c PathHTTPChecker) Check(_ CheckContext, instance Instance) CheckResult {
 	response, err := instance.http.RequestWithTimeout(c.RequestTimeout).Get(c.Path)
+	if hibernated, ok := asHibernatedError(err); ok {
+		return CheckResult{
+			abort:   true,
+			message: hibernated.Error(),
+		}
+	}
 	if err != nil {
 		return CheckResult{
 			ok:      false,

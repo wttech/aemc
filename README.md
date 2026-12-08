@@ -74,6 +74,7 @@ Its seamless integration with Terraform, Pulumi, and Ansible enhances automation
     - [Installing packages with troubleshooting](#installing-packages-with-troubleshooting)
 - [Concepts](#concepts)
   - [Local vs Remote Instances](#local-vs-remote-instances)
+  - [Instance Credentials](#instance-credentials)
   - [Instance ID Naming Convention](#instance-id-naming-convention)
     - [Example Instance IDs](#example-instance-ids)
     - [Using Instance IDs](#using-instance-ids)
@@ -290,8 +291,10 @@ instance:
     local_author:
       active: ${AEM_AUTHOR_ACTIVE:-true}
       http_url: ${AEM_AUTHOR_HTTP_URL:-http://127.0.0.1:4502}
-      user: ${AEM_AUTHOR_USER:-admin}
-      password: ${AEM_AUTHOR_PASSWORD:-admin}
+      credentials:
+        type: basic
+        user: ${AEM_AUTHOR_USER:-admin}
+        password: ${AEM_AUTHOR_PASSWORD:-admin}
       run_modes: [ local ]
       jvm_opts:
         - -server
@@ -310,8 +313,10 @@ instance:
     local_publish:
       active: ${AEM_PUBLISH_ACTIVE:-true}
       http_url: ${AEM_PUBLISH_HTTP_URL:-http://127.0.0.1:4503}
-      user: ${AEM_PUBLISH_USER:-admin}
-      password: ${AEM_PUBLISH_PASSWORD:-admin}
+      credentials:
+        type: basic
+        user: ${AEM_PUBLISH_USER:-admin}
+        password: ${AEM_PUBLISH_PASSWORD:-admin}
       run_modes: [ local ]
       jvm_opts:
         - -server
@@ -744,6 +749,48 @@ AEMC distinguishes between **local** and **remote** AEM instances:
 
 Commands like `instance create`, `start`, `stop`, `delete`, `backup` operate only on local instances. Commands like `package deploy`, `osgi config`, `repo node` work with any instance.
 
+## Instance Credentials
+
+Each instance authenticates with `credentials`, whose `type` selects the variant:
+
+```yaml
+instance:
+  config:
+    # User and password (HTTP Basic); the only type for local instances, as the password is also set on the instance
+    local_author:
+      http_url: http://127.0.0.1:4502
+      credentials:
+        type: basic
+        user: ${AEM_AUTHOR_USER:-admin}
+        password: ${AEM_AUTHOR_PASSWORD:-admin}
+
+    # AEM as a Cloud Service with a technical account, e.g. on CI;
+    # the JSON from the AEM Developer Console (OAuth Server-to-Server or legacy JWT), as a file path or as content
+    cloud_author:
+      http_url: https://author-p123-e456.adobeaemcloud.com
+      credentials:
+        type: ims
+        file: ${AEM_CLOUD_CREDENTIALS_FILE:-}
+        json: ${AEM_CLOUD_CREDENTIALS_JSON:-}
+
+    # AEM as a Cloud Service with your own permissions, e.g. on a laptop;
+    # a Local Development Token from the AEM Developer Console (its JSON or the token itself), valid for 24 hours
+    cloud_author_dev:
+      http_url: https://author-p123-e456.adobeaemcloud.com
+      credentials:
+        type: bearer
+        file: ${AEM_CLOUD_TOKEN_FILE:-}
+        token: ${AEM_CLOUD_TOKEN:-}
+```
+
+Exactly one of `file` and `json` (or `file` and `token`) is set; the other stays empty. Keep secrets out of the config file: it only references environment variables, set e.g. in `.env` or as CI variables. The `credentials` block itself stays in the config file; environment variables fill its values but cannot add it.
+
+- `ims` tokens are obtained from Adobe IMS once per run and renewed when AEM rejects them. Grant the technical account a group in AEM, otherwise it sees no packages and cannot install any.
+- A `bearer` token is never renewed: when it expires, AEM Compose says so; get a new one in the AEM Developer Console.
+- With `ims` or `bearer`, TLS is always verified, regardless of `instance.http.ignore_ssl_errors`.
+- AEM as a Cloud Service is recognized by its Adobe-managed host (`author-p…-e….adobeaemcloud.com`), or by `ims` or `bearer` credentials, e.g. for a publish behind a custom domain. It has no OSGi Web Console (`/system/console`), so OSGi commands report that, and instance checks are limited to reachability and the login page.
+- The top-level `user` and `password` of an instance still work as `basic` credentials until the next major version; setting them together with `credentials` is an error.
+
 ## Instance ID Naming Convention
 
 Each instance has a unique ID following the pattern: **`{location}_{role}[_{classifier}]`**
@@ -795,21 +842,29 @@ instance:
   config:
     local_author:
       http_url: http://127.0.0.1:4502
-      user: admin
-      password: admin
+      credentials:
+        type: basic
+        user: admin
+        password: admin
       run_modes: [ local ]
     local_publish:
       http_url: http://127.0.0.1:4503
-      user: admin
-      password: admin
+      credentials:
+        type: basic
+        user: admin
+        password: admin
     int_author:
       http_url: https://author.int.example.com
-      user: admin
-      password: ${AEM_INT_PASSWORD}
+      credentials:
+        type: basic
+        user: admin
+        password: ${AEM_INT_PASSWORD}
     int_publish:
       http_url: https://publish.int.example.com
-      user: admin
-      password: ${AEM_INT_PASSWORD}
+      credentials:
+        type: basic
+        user: admin
+        password: ${AEM_INT_PASSWORD}
 ```
 
 **3. Environment variables** (override config):

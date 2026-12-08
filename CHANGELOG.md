@@ -5,6 +5,25 @@ How to move a project from one major version to the next is described in [UPGRAD
 
 ## [Unreleased]
 
+### Added
+
+- Instance `credentials` with `type: basic | bearer | ims`, connecting to AEM as a Cloud Service with an AEM technical account (OAuth Server-to-Server or legacy JWT) or a Local Development Token from the AEM Developer Console. See [README](README.md#instance-credentials).
+- AEM as a Cloud Service instances are recognized by their Adobe-managed host or by `ims` or `bearer` credentials: OSGi commands report that the OSGi Web Console is not available, instance checks are limited to reachability and the login page, and ad hoc URLs of authors get the author role.
+
+### Changed
+
+- Debug output of instance requests (`instance.http.debug`) hides the `Authorization` and cookie headers.
+
+### Deprecated
+
+- Top-level `user` and `password` of an instance, replaced by `credentials` with `type: basic`; removed in 4.0.
+
+### Fixed
+
+- Finding a package by PID sees a package right after it is created or uploaded; on AEM as a Cloud Service the lookup by name went through an asynchronous index and missed it for seconds.
+- `aem repo node read`, `aem osgi bundle|component|config read` and `aem oak index read` fail with the cause when the state cannot be read, instead of reporting success with "state cannot be read".
+- Reading node properties fails when the response is not JSON, instead of returning no properties.
+
 ## [3.0.0] - 2026-11-26
 
 ### Changed

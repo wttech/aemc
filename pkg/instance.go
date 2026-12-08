@@ -16,10 +16,9 @@ import (
 
 // Instance represents AEM instance
 type Instance struct {
-	manager  *InstanceManager
-	id       string
-	user     string
-	password string
+	manager     *InstanceManager
+	id          string
+	credentials instance.Credentials
 
 	local           *LocalInstance
 	cache           *InstanceCache
@@ -62,12 +61,24 @@ func (i Instance) ID() string {
 	return i.id
 }
 
-func (i Instance) User() string {
-	return i.user
+func (i Instance) Credentials() instance.Credentials {
+	return i.credentials
 }
 
+// User is the user of basic credentials, empty for other credentials types.
+func (i Instance) User() string {
+	if basic, ok := i.credentials.(instance.BasicCredentials); ok {
+		return basic.User
+	}
+	return ""
+}
+
+// Password is the password of basic credentials, empty for other credentials types.
 func (i Instance) Password() string {
-	return i.password
+	if basic, ok := i.credentials.(instance.BasicCredentials); ok {
+		return basic.Password
+	}
+	return ""
 }
 
 func (i Instance) Manager() *InstanceManager {
@@ -185,7 +196,24 @@ func (i Instance) IsAdHoc() bool {
 	return i.IDInfo().Role == instance.RoleAdHoc
 }
 
+// CloudHost identifies the AEM as a Cloud Service environment tier when the instance URL is an Adobe-managed host.
+func (i Instance) CloudHost() (instance.CloudHost, bool) {
+	return instance.ParseCloudHost(i.http.Hostname())
+}
+
+// IsCloud tells whether the instance is AEM as a Cloud Service: recognized by its Adobe-managed host,
+// or by credentials using Adobe IMS access tokens, which only AEM as a Cloud Service accepts (e.g. a publish behind a custom domain).
+func (i Instance) IsCloud() bool {
+	if _, ok := i.CloudHost(); ok {
+		return true
+	}
+	return i.credentials.Type() != instance.CredentialsBasic
+}
+
 func roleByURL(config *nurl.URL) instance.Role {
+	if cloudHost, ok := instance.ParseCloudHost(config.Hostname()); ok {
+		return cloudHost.Role()
+	}
 	if strings.HasSuffix(config.Port(), instance.RoleAuthorPortSuffix) {
 		return instance.RoleAuthor
 	}
@@ -285,7 +313,7 @@ func (i Instance) HealthChecks() []string {
 			i.manager.CheckOpts.ComponentStable,
 		}
 		for _, check := range checks {
-			if check.Spec().Skip {
+			if !check.Spec().Applies(i) {
 				continue
 			}
 			result := check.Check(i.manager.CheckContext().Value(checkContextKey{}).(CheckContext), i)

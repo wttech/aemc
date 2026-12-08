@@ -65,12 +65,17 @@ func (c *CLI) oakIndexReadCmd() *cobra.Command {
 				c.Error(err)
 				return
 			}
-			bundle, err := oakIndexByFlags(cmd, *instance)
+			index, err := oakIndexByFlags(cmd, *instance)
 			if err != nil {
 				c.Error(err)
 				return
 			}
-			c.SetOutput("index", bundle)
+			state, err := index.State()
+			if err != nil {
+				c.Error(err)
+				return
+			}
+			c.SetOutput("index", state)
 			c.Ok("index read")
 		},
 	}

@@ -18,6 +18,18 @@ func (d PID) String() string {
 	return strings.Join(lo.Filter([]string{d.Group, d.Name, d.Version}, func(s string, _ int) bool { return s != "" }), ":")
 }
 
+// PackagesRoot is the repository folder holding packages, laid out as <group>/<name>-<version>.zip.
+const PackagesRoot = "/etc/packages"
+
+// RemotePath is the path under which the package manager stores a package created or uploaded with this PID.
+func (d PID) RemotePath() string {
+	fileName := d.Name
+	if d.Version != "" {
+		fileName += "-" + d.Version
+	}
+	return PackagesRoot + "/" + d.Group + "/" + fileName + ".zip"
+}
+
 func ParsePID(str string) (*PID, error) {
 	parts := strings.Split(str, ":")
 	switch len(parts) {

@@ -131,7 +131,7 @@ func (im *InstanceManager) CheckOne(i Instance, checks []Checker) ([]CheckResult
 func (im *InstanceManager) checkOne(ctx context.Context, i Instance, checks []Checker) ([]CheckResult, error) {
 	var results []CheckResult
 	for _, check := range checks {
-		if check.Spec().Skip {
+		if !check.Spec().Applies(i) {
 			continue
 		}
 		result := check.Check(ctx.Value(checkContextKey{}).(CheckContext), i)

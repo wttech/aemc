@@ -49,6 +49,8 @@ func (c *Config) setDefaults() {
 
 	v.SetDefault("vendor.vault.download_url", "https://repo1.maven.org/maven2/org/apache/jackrabbit/vault/vault-cli/3.8.2/vault-cli-3.8.2-bin.tar.gz")
 
+	v.SetDefault("ims.http.timeout", time.Second*30)
+
 	v.SetDefault("instance.processing_mode", instance.ProcessingAuto)
 
 	v.SetDefault("instance.http.timeout", time.Minute*10)

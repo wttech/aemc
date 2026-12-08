@@ -28,8 +28,8 @@ type OAKIndexState struct {
 	Details map[string]any `yaml:"details" json:"details"`
 }
 
-func (i OAKIndexState) Reindexed() bool {
-	return i.data.Reindex
+func (s OAKIndexState) Reindexed() bool {
+	return s.data.Reindex
 }
 
 func (i OAKIndex) assumeExists() (*OAKIndexState, error) {
@@ -119,14 +119,18 @@ func (i OAKIndex) MarshalYAML() (interface{}, error) {
 func (i OAKIndex) MarshalText() string {
 	state, err := i.State()
 	if err != nil {
-		return fmt.Sprintf("name '%s' state cannot be read\n", i.name)
+		return fmt.Sprintf("name '%s' state cannot be read: %s\n", i.name, err)
 	}
+	return state.MarshalText()
+}
+
+func (s OAKIndexState) MarshalText() string {
 	sb := bytes.NewBufferString("")
-	if state.Exists {
-		sb.WriteString(fmt.Sprintf("name '%s'\n", i.name))
-		sb.WriteString(fmtx.TblProps(state.Details))
+	if s.Exists {
+		sb.WriteString(fmt.Sprintf("name '%s'\n", s.Name))
+		sb.WriteString(fmtx.TblProps(s.Details))
 	} else {
-		sb.WriteString(fmt.Sprintf("name '%s' cannot be found\n", i.name))
+		sb.WriteString(fmt.Sprintf("name '%s' cannot be found\n", s.Name))
 	}
 	return sb.String()
 }

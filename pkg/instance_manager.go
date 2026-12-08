@@ -144,11 +144,16 @@ func (im *InstanceManager) newFromConfig(id string) *Instance {
 
 	i.id = id
 
-	cv.SetDefault(fmt.Sprintf("instance.config.%s.user", id), i.user)
-	i.user = cv.GetString(fmt.Sprintf("instance.config.%s.user", id))
-
-	cv.SetDefault(fmt.Sprintf("instance.config.%s.password", id), i.password)
-	i.password = cv.GetString(fmt.Sprintf("instance.config.%s.password", id))
+	credentials, err := im.credentialsFromConfig(id, i.credentials)
+	if err != nil {
+		log.Fatalf("cannot create instance from config with ID '%s': %s", id, err)
+		return nil
+	}
+	i.credentials = credentials
+	if i.IsLocal() && credentials.Type() != instance.CredentialsBasic {
+		log.Fatalf("cannot create instance from config with ID '%s': a local instance supports only credentials of type '%s', as its password is also set on the instance", id, instance.CredentialsBasic)
+		return nil
+	}
 
 	if i.IsLocal() {
 		cv.SetDefault(fmt.Sprintf("instance.config.%s.version", id), "1")
@@ -163,6 +168,31 @@ func (im *InstanceManager) newFromConfig(id string) *Instance {
 		i.local.UnpackDir = cv.GetString(fmt.Sprintf("instance.config.%s.unpack_dir", id))
 	}
 	return i
+}
+
+// credentialsFromConfig reads 'instance.config.<id>.credentials'.
+// Compatibility bridge, removed in the next major: an instance without 'credentials' takes basic credentials from the released top-level 'user' and 'password'.
+func (im *InstanceManager) credentialsFromConfig(id string, urlCredentials instance.Credentials) (instance.Credentials, error) {
+	cv := im.aem.config.Values()
+	key := fmt.Sprintf("instance.config.%s", id)
+	if cv.IsSet(key + ".credentials") {
+		if cv.IsSet(key+".user") || cv.IsSet(key+".password") {
+			return nil, fmt.Errorf("set either 'credentials' or 'user' and 'password', not both")
+		}
+		settings := cv.GetStringMap(key + ".credentials")
+		for name := range settings {
+			settings[name] = cv.Get(key + ".credentials." + name) // honours environment variable overrides
+		}
+		return instance.ParseCredentials(settings)
+	}
+	basic, _ := urlCredentials.(instance.BasicCredentials)
+	if cv.IsSet(key + ".user") {
+		basic.User = cv.GetString(key + ".user")
+	}
+	if cv.IsSet(key + ".password") {
+		basic.Password = cv.GetString(key + ".password")
+	}
+	return basic, nil
 }
 
 func (im *InstanceManager) filter(instances []Instance) []Instance {
@@ -254,12 +284,15 @@ func (im *InstanceManager) NewByIDAndURL(id string, url string) (*Instance, erro
 }
 
 func (im *InstanceManager) New(id, url, user, password string) *Instance {
+	return im.NewWithCredentials(id, url, instance.BasicCredentials{User: user, Password: password})
+}
+
+func (im *InstanceManager) NewWithCredentials(id, url string, credentials instance.Credentials) *Instance {
 	res := &Instance{
 		manager: im,
 
-		id:       id,
-		user:     user,
-		password: password,
+		id:          id,
+		credentials: credentials,
 	}
 	res.cache = NewInstanceCache(res)
 	res.http = NewHTTP(res, url)

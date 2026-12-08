@@ -59,6 +59,10 @@ run = "go test ./..."
 description = "Run integration tests (require running AEM)"
 run = "go test -count=1 -tags=int_test ./..."
 
+[tasks."test:cloud"]
+description = "Run tests against AEM as a Cloud Service (require AEM_CLOUD_AUTHOR_HTTP_URL and AEM_CLOUD_CREDENTIALS_FILE)"
+run = "go test -count=1 -tags=cloud_test ./..."
+
 [tasks.vet]
 description = "Run go vet"
 run = "go vet ./..."

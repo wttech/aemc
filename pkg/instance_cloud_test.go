@@ -33,7 +33,7 @@ func TestCloudAuthorIsRecognized(t *testing.T) {
 	assert.True(t, author.IsCloud())
 	assert.True(t, author.IsAuthor())
 
-	results, err := author.Manager().CheckOne(*author, []pkg.Checker{author.Manager().CheckOpts.Reachable, author.Manager().CheckOpts.LoginPage})
+	results, err := author.Manager().CheckOne(*author, []pkg.Checker{author.Manager().CheckOpts.Reachable, author.Manager().CheckOpts.CloudHealth})
 	require.NoError(t, err)
 	for _, result := range results {
 		assert.True(t, result.Ok(), result.Text())

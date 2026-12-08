@@ -58,6 +58,13 @@ func (c *Config) setDefaults() {
 	v.SetDefault("instance.http.disable_warn", true)
 	v.SetDefault("instance.http.ignore_ssl_errors", true)
 
+	v.SetDefault("instance.cloud.devconsole.path", "/adobe/experimental/devconsole-expires-20261015/devconsole")
+	v.SetDefault("instance.cloud.devconsole.timeout", time.Second*30)
+	v.SetDefault("instance.cloud.release.interval", time.Second*15)
+	v.SetDefault("instance.cloud.release.timeout", time.Minute*30)
+	v.SetDefault("instance.cloud.hibernation.marker", "hibernated")
+	v.SetDefault("instance.cloud.dehibernate.auto", false)
+
 	v.SetDefault("instance.check.skip", false)
 	v.SetDefault("instance.check.warmup", time.Second*1)
 	v.SetDefault("instance.check.interval", time.Second*6)
@@ -95,6 +102,10 @@ func (c *Config) setDefaults() {
 	v.SetDefault("instance.check.login_page.path", "/libs/granite/core/content/login.html")
 	v.SetDefault("instance.check.login_page.status_code", 200)
 	v.SetDefault("instance.check.login_page.contained_text", "QUICKSTART_HOMEPAGE")
+	v.SetDefault("instance.check.cloud_health.skip", false)
+	v.SetDefault("instance.check.cloud_health.path", "/system/probes/health")
+	v.SetDefault("instance.check.cloud_health.status_code", 200)
+	v.SetDefault("instance.check.cloud_health.contained_text", `"ok":true`)
 
 	v.SetDefault("instance.local.unpack_dir", common.VarDir+"/instance")
 	v.SetDefault("instance.local.override_dir", common.DefaultDir+"/"+common.VarDirName+"/instance")

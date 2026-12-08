@@ -18,6 +18,8 @@ func TestParseCloudHost(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, CloudServicePreview, host.Service)
 	assert.Equal(t, RolePublish, host.Role())
+	assert.Equal(t, "p1-e2", host.Environment())
+	assert.Equal(t, "https://author-p1-e2-cmstg.adobeaemcloud.com", host.AuthorURL())
 
 	_, ok = ParseCloudHost("www.example.com")
 	assert.False(t, ok)

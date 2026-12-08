@@ -217,7 +217,12 @@ func (c *CLI) osgiBundleReadCmd() *cobra.Command {
 				c.Error(err)
 				return
 			}
-			c.SetOutput("bundle", bundle)
+			state, err := bundle.State()
+			if err != nil {
+				c.Error(err)
+				return
+			}
+			c.SetOutput("bundle", state)
 			c.Ok("bundle read")
 		},
 	}
@@ -465,8 +470,12 @@ func (c *CLI) osgiComponentReadCmd() *cobra.Command {
 				c.Error(err)
 				return
 			}
-			cmp := osgiComponentFromFlag(cmd, *instance)
-			c.SetOutput("component", cmp)
+			state, err := osgiComponentFromFlag(cmd, *instance).State()
+			if err != nil {
+				c.Error(err)
+				return
+			}
+			c.SetOutput("component", state)
 			c.Ok("component read")
 		},
 	}
@@ -654,8 +663,12 @@ func (c *CLI) osgiConfigRead() *cobra.Command {
 				c.Error(err)
 				return
 			}
-			config := osgiConfigFromFlag(cmd, *instance)
-			c.SetOutput("config", config)
+			state, err := osgiConfigFromFlag(cmd, *instance).State()
+			if err != nil {
+				c.Error(err)
+				return
+			}
+			c.SetOutput("config", state)
 			c.Ok("config read")
 		},
 	}

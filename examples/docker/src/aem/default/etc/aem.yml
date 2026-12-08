@@ -6,8 +6,10 @@ instance:
     local_author:
       active: ${AEM_AUTHOR_ACTIVE:-true}
       http_url: ${AEM_AUTHOR_HTTP_URL:-http://127.0.0.1:4502}
-      user: ${AEM_AUTHOR_USER:-admin}
-      password: ${AEM_AUTHOR_PASSWORD:-admin}
+      credentials:
+        type: basic
+        user: ${AEM_AUTHOR_USER:-admin}
+        password: ${AEM_AUTHOR_PASSWORD:-admin}
       run_modes: [ local ]
       jvm_opts:
         - -server
@@ -26,8 +28,10 @@ instance:
     local_publish:
       active: ${AEM_PUBLISH_ACTIVE:-true}
       http_url: ${AEM_PUBLISH_HTTP_URL:-http://127.0.0.1:4503}
-      user: ${AEM_PUBLISH_USER:-admin}
-      password: ${AEM_PUBLISH_PASSWORD:-admin}
+      credentials:
+        type: basic
+        user: ${AEM_PUBLISH_USER:-admin}
+        password: ${AEM_PUBLISH_PASSWORD:-admin}
       run_modes: [ local ]
       jvm_opts:
         - -server

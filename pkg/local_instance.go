@@ -218,7 +218,7 @@ func (li LocalInstance) IsUpgradeNeeded() (bool, error) {
 }
 
 func (li LocalInstance) CheckPassword() error {
-	if !LocalInstancePasswordRegex.MatchString(li.instance.password) {
+	if !LocalInstancePasswordRegex.MatchString(li.instance.Password()) {
 		return fmt.Errorf("%s > password does not match regex '%s'", li.instance.IDColor(), LocalInstancePasswordRegex)
 	}
 	return nil
@@ -700,7 +700,7 @@ func (li LocalInstance) update() error {
 }
 
 func (li LocalInstance) setPassword() error {
-	return li.VendorManager().OakRun().SetPassword(li.Dir(), LocalInstanceUser, li.instance.password)
+	return li.VendorManager().OakRun().SetPassword(li.Dir(), LocalInstanceUser, li.instance.Password())
 }
 
 func (li LocalInstance) copyOverrideDirs() error {
@@ -784,7 +784,7 @@ func (li LocalInstance) updateLock() osx.Lock[localInstanceUpdateLock] {
 			RunModes:   strings.Join(li.RunModes, ","),
 			JVMOpts:    strings.Join(li.JvmOpts, " "),
 			JavaHome:   javaHomeDir,
-			Password:   cryptox.HashString(li.instance.password),
+			Password:   cryptox.HashString(li.instance.Password()),
 			EnvVars:    strings.Join(li.EnvVars, ","),
 			SecretVars: cryptox.HashString(strings.Join(li.SecretVars, ",")),
 			SlingProps: strings.Join(li.SlingProps, ","),
@@ -932,7 +932,7 @@ func (li LocalInstance) AwaitNotRunning() error {
 
 // awaitAuth waits for a custom password to be in use (initially the default one is used instead)
 func (li LocalInstance) awaitAuth() error {
-	if li.IsInitialized() || li.instance.password == instance.PasswordDefault {
+	if li.IsInitialized() || li.instance.Password() == instance.PasswordDefault {
 		return nil
 	}
 
@@ -1094,12 +1094,12 @@ func (li LocalInstance) passwordFile() string {
 }
 
 func (li LocalInstance) needsPasswordFile() bool {
-	return !li.IsInitialized() && li.instance.password != instance.PasswordDefault
+	return !li.IsInitialized() && li.instance.Password() != instance.PasswordDefault
 }
 
 func (li LocalInstance) savePasswordFile() error {
 	if li.needsPasswordFile() {
-		return filex.WriteString(li.passwordFile(), fmt.Sprintf("admin.password=%s", li.instance.password))
+		return filex.WriteString(li.passwordFile(), fmt.Sprintf("admin.password=%s", li.instance.Password()))
 	}
 	return nil
 }

@@ -41,7 +41,8 @@ func (c OSGiConfig) SymbolicPID() string {
 }
 
 type OSGiConfigState struct {
-	data *osgi.ConfigListItem
+	data        *osgi.ConfigListItem
+	symbolicPID string
 
 	PID        string         `yaml:"pid" json:"pid"`
 	FPID       string         `yaml:"fpid" json:"fpid"`
@@ -70,16 +71,18 @@ func (c OSGiConfig) State() (*OSGiConfigState, error) {
 	}
 	if data == nil {
 		return &OSGiConfigState{
-			PID:    c.SymbolicPID(),
-			Exists: false,
+			symbolicPID: c.SymbolicPID(),
+			PID:         c.SymbolicPID(),
+			Exists:      false,
 		}, nil
 	}
 	return &OSGiConfigState{
-		data:   data,
-		FPID:   data.FPID,
-		PID:    data.PID,
-		Alias:  data.Alias(),
-		Exists: true,
+		data:        data,
+		symbolicPID: c.SymbolicPID(),
+		FPID:        data.FPID,
+		PID:         data.PID,
+		Alias:       data.Alias(),
+		Exists:      true,
 		Details: map[string]any{
 			"title":           data.Title,
 			"description":     data.Description,
@@ -180,20 +183,24 @@ func (c OSGiConfig) MarshalYAML() (interface{}, error) {
 func (c OSGiConfig) MarshalText() string {
 	state, err := c.State()
 	if err != nil {
-		return fmt.Sprintf("PID '%s' state cannot be read\n", c.SymbolicPID())
+		return fmt.Sprintf("PID '%s' state cannot be read: %s\n", c.SymbolicPID(), err)
 	}
+	return state.MarshalText()
+}
+
+func (s OSGiConfigState) MarshalText() string {
 	sb := bytes.NewBufferString("")
-	if state.Exists {
-		sb.WriteString(fmt.Sprintf("PID '%s'\n", c.SymbolicPID()))
-		sb.WriteString(fmtx.TblMap("details", "name", "value", c.detailsWithoutProperties(state.Details)))
-		sb.WriteString(fmtx.TblProps(state.Properties))
+	if s.Exists {
+		sb.WriteString(fmt.Sprintf("PID '%s'\n", s.symbolicPID))
+		sb.WriteString(fmtx.TblMap("details", "name", "value", detailsWithoutProperties(s.Details)))
+		sb.WriteString(fmtx.TblProps(s.Properties))
 	} else {
-		sb.WriteString(fmt.Sprintf("PID '%s' cannot be found\n", c.SymbolicPID()))
+		sb.WriteString(fmt.Sprintf("PID '%s' cannot be found\n", s.symbolicPID))
 	}
 	return sb.String()
 }
 
-func (c OSGiConfig) detailsWithoutProperties(details map[string]any) map[string]any {
+func detailsWithoutProperties(details map[string]any) map[string]any {
 	result := maps.Clone(details)
 	delete(result, "properties")
 	return result

@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"github.com/go-resty/resty/v2"
+	"github.com/wttech/aemc/pkg/instance"
+	"net/http"
 	nurl "net/url"
 	"reflect"
 	"time"
@@ -24,19 +26,29 @@ func (h *HTTP) Client() *resty.Client {
 	cv := h.instance.manager.aem.config.Values()
 	client := resty.New()
 	client.SetBaseURL(h.baseURL)
-	client.SetBasicAuth(h.instance.User(), h.instance.Password())
+	client.SetTransport(h.Transport())
 	client.SetDoNotParseResponse(true)
 	client.SetTimeout(cv.GetDuration("instance.http.timeout"))
 	client.SetDebug(cv.GetBool("instance.http.debug"))
 	client.SetDisableWarn(cv.GetBool("instance.http.disable_warn"))
-	if cv.GetBool("instance.http.ignore_ssl_errors") {
-		client.SetTLSClientConfig(&tls.Config{InsecureSkipVerify: true})
-	}
+	client.OnRequestLog(redactRequestLog)
+	client.OnResponseLog(redactResponseLog)
 	return client
 }
 
+// Transport authorizes requests with the instance credentials; usable by raw net/http clients too.
+// TLS errors are ignored only for basic credentials, so an Adobe access token is never sent to an unverified host.
+func (h *HTTP) Transport() http.RoundTripper {
+	cv := h.instance.manager.aem.config.Values()
+	base := http.DefaultTransport.(*http.Transport).Clone()
+	if h.instance.Credentials().Type() == instance.CredentialsBasic && cv.GetBool("instance.http.ignore_ssl_errors") {
+		base.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	return &instanceTransport{instance: h.instance, base: base}
+}
+
 func (h *HTTP) Request() *resty.Request {
-	return h.Client().R().SetBasicAuth(h.instance.User(), h.instance.Password())
+	return h.Client().R()
 }
 
 func (h *HTTP) RequestWithTimeout(timeout time.Duration) *resty.Request {
@@ -61,9 +73,29 @@ func (h *HTTP) RequestFormData(props map[string]any) *resty.Request {
 }
 
 func (h *HTTP) BasicAuthCredentials() string {
-	auth := h.instance.user + ":" + h.instance.password
+	auth := h.instance.User() + ":" + h.instance.Password()
 
 	return base64.StdEncoding.EncodeToString([]byte(auth))
+}
+
+// redactRequestLog keeps credentials out of the debug log.
+func redactRequestLog(log *resty.RequestLog) error {
+	redactHeaders(log.Header, "Authorization", "Cookie")
+	return nil
+}
+
+// redactResponseLog keeps session cookies (AEM's 'login-token') out of the debug log.
+func redactResponseLog(log *resty.ResponseLog) error {
+	redactHeaders(log.Header, "Set-Cookie")
+	return nil
+}
+
+func redactHeaders(header http.Header, names ...string) {
+	for _, name := range names {
+		if header.Get(name) != "" {
+			header.Set(name, "<redacted>")
+		}
+	}
 }
 
 func (h *HTTP) Port() string {

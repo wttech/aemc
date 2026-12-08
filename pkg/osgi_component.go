@@ -195,14 +195,18 @@ func (c OSGiComponent) MarshalYAML() (interface{}, error) {
 func (c OSGiComponent) MarshalText() string {
 	state, err := c.State()
 	if err != nil {
-		return fmt.Sprintf("PID '%s' state cannot be read\n", c.pid)
+		return fmt.Sprintf("PID '%s' state cannot be read: %s\n", c.pid, err)
 	}
+	return state.MarshalText()
+}
+
+func (s OSGiComponentState) MarshalText() string {
 	sb := bytes.NewBufferString("")
-	if state.Exists {
-		sb.WriteString(fmt.Sprintf("PID '%s'\n", c.pid))
-		sb.WriteString(fmtx.TblProps(state.Details))
+	if s.Exists {
+		sb.WriteString(fmt.Sprintf("PID '%s'\n", s.PID))
+		sb.WriteString(fmtx.TblProps(s.Details))
 	} else {
-		sb.WriteString(fmt.Sprintf("PID '%s' cannot be found\n", c.pid))
+		sb.WriteString(fmt.Sprintf("PID '%s' cannot be found\n", s.PID))
 	}
 	return sb.String()
 }

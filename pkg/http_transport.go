@@ -1,0 +1,100 @@
+package pkg
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/wttech/aemc/pkg/ims"
+	"github.com/wttech/aemc/pkg/instance"
+)
+
+// ConsolePath is the OSGi Web Console, which AEM as a Cloud Service does not expose.
+const ConsolePath = "/system/console"
+
+// instanceTransport authorizes every request to an instance with its credentials, in one place for resty and raw net/http.
+// A request that already carries its own Authorization header (e.g. checking a user's password) is sent as it is.
+type instanceTransport struct {
+	instance *Instance
+	base     http.RoundTripper
+}
+
+func (t *instanceTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if t.instance.IsCloud() && strings.HasPrefix(request.URL.Path, ConsolePath) {
+		return nil, fmt.Errorf("the OSGi Web Console (%s) is not available on AEM as a Cloud Service", ConsolePath)
+	}
+	if request.Header.Get("Authorization") != "" {
+		return t.base.RoundTrip(request)
+	}
+	credentials := t.instance.Credentials()
+	if basic, ok := credentials.(instance.BasicCredentials); ok {
+		authorized := request.Clone(request.Context())
+		authorized.SetBasicAuth(basic.User, basic.Password)
+		return t.base.RoundTrip(authorized)
+	}
+	source, err := t.instance.manager.aem.IMSManager().TokenSource(credentials)
+	if err != nil {
+		return nil, fmt.Errorf("cannot use credentials of type '%s': %w", credentials.Type(), err)
+	}
+	response, err := t.sendWithToken(request, source)
+	if err != nil || response.StatusCode != http.StatusUnauthorized {
+		return response, err
+	}
+	source.Invalidate()
+	if source.Refreshable() && !replayable(request) {
+		closeBody(response)
+		return nil, fmt.Errorf("AEM rejected the access token (401 Unauthorized) of a request that cannot be resent; run it again, a new token is issued")
+	}
+	if source.Refreshable() {
+		closeBody(response)
+		retried, err := rewind(request)
+		if err != nil {
+			return nil, err
+		}
+		response, err = t.sendWithToken(retried, source)
+		if err != nil || response.StatusCode != http.StatusUnauthorized {
+			return response, err
+		}
+	}
+	closeBody(response)
+	return nil, unauthorizedError(credentials.Type())
+}
+
+func (t *instanceTransport) sendWithToken(request *http.Request, source *ims.CachedSource) (*http.Response, error) {
+	token, err := source.Token()
+	if err != nil {
+		return nil, fmt.Errorf("cannot obtain an IMS access token: %w", err)
+	}
+	authorized := request.Clone(request.Context())
+	token.SetAuthHeader(authorized)
+	return t.base.RoundTrip(authorized)
+}
+
+func unauthorizedError(credentialsType instance.CredentialsType) error {
+	if credentialsType == instance.CredentialsBearer {
+		return fmt.Errorf("AEM rejected the access token (401 Unauthorized); a Local Development Token lasts 24 hours, get a new one in the AEM Developer Console")
+	}
+	return fmt.Errorf("AEM rejected the access token of the technical account (401 Unauthorized); check that the technical account JSON is current in the AEM Developer Console")
+}
+
+func replayable(request *http.Request) bool {
+	return request.Body == nil || request.Body == http.NoBody || request.GetBody != nil
+}
+
+func rewind(request *http.Request) (*http.Request, error) {
+	result := request.Clone(request.Context())
+	if request.GetBody != nil {
+		body, err := request.GetBody()
+		if err != nil {
+			return nil, fmt.Errorf("cannot resend request: %w", err)
+		}
+		result.Body = body
+	}
+	return result, nil
+}
+
+func closeBody(response *http.Response) {
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+}

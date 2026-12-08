@@ -215,14 +215,18 @@ func (b OSGiBundle) MarshalYAML() (interface{}, error) {
 func (b OSGiBundle) MarshalText() string {
 	state, err := b.State()
 	if err != nil {
-		return fmt.Sprintf("symbolic name '%s' state cannot be read\n", b.symbolicName)
+		return fmt.Sprintf("symbolic name '%s' state cannot be read: %s\n", b.symbolicName, err)
 	}
+	return state.MarshalText()
+}
+
+func (s OSGiBundleState) MarshalText() string {
 	sb := bytes.NewBufferString("")
-	if state.Exists {
-		sb.WriteString(fmt.Sprintf("symbolic name '%s'\n", b.symbolicName))
-		sb.WriteString(fmtx.TblProps(state.Details))
+	if s.Exists {
+		sb.WriteString(fmt.Sprintf("symbolic name '%s'\n", s.SymbolicName))
+		sb.WriteString(fmtx.TblProps(s.Details))
 	} else {
-		sb.WriteString(fmt.Sprintf("symbolic name '%s' cannot be found\n", b.symbolicName))
+		sb.WriteString(fmt.Sprintf("symbolic name '%s' cannot be found\n", s.SymbolicName))
 	}
 	return sb.String()
 }

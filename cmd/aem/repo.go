@@ -45,8 +45,12 @@ func (c *CLI) repoNodeReadCmd() *cobra.Command {
 				c.Error(err)
 				return
 			}
-			node := repoNodeByFlags(cmd, *instance)
-			c.SetOutput("node", node)
+			state, err := repoNodeByFlags(cmd, *instance).State()
+			if err != nil {
+				c.Error(err)
+				return
+			}
+			c.SetOutput("node", state)
 			c.Ok("node read")
 		},
 	}

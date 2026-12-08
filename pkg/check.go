@@ -54,6 +54,12 @@ type Checker interface {
 type CheckSpec struct {
 	Skip      bool // occasionally skip checking e.g. due to performance reasons
 	Mandatory bool // indicates if next checks should be skipped if that particular one fails
+	Cloud     bool // indicates if the check works on AEM as a Cloud Service (without the OSGi Web Console)
+}
+
+// Applies tells whether the check runs for the instance.
+func (s CheckSpec) Applies(instance Instance) bool {
+	return !s.Skip && (s.Cloud || !instance.IsCloud())
 }
 
 func NewAwaitChecker(opts *CheckOpts, expectedState string) AwaitChecker {
@@ -81,7 +87,7 @@ func (c AwaitChecker) Check(ctx CheckContext, _ Instance) CheckResult {
 }
 
 func (c AwaitChecker) Spec() CheckSpec {
-	return CheckSpec{Skip: false, Mandatory: true}
+	return CheckSpec{Skip: false, Mandatory: true, Cloud: true}
 }
 
 type AwaitChecker struct {
@@ -421,7 +427,7 @@ type ReachableHTTPChecker struct {
 }
 
 func (c ReachableHTTPChecker) Spec() CheckSpec {
-	return CheckSpec{Skip: c.Skip, Mandatory: c.Mandatory}
+	return CheckSpec{Skip: c.Skip, Mandatory: c.Mandatory, Cloud: true}
 }
 
 func (c ReachableHTTPChecker) Check(_ CheckContext, instance Instance) CheckResult {
@@ -465,7 +471,7 @@ func NewPathReadyChecker(opts *CheckOpts, skip bool, name string, path string, s
 }
 
 func (c PathHTTPChecker) Spec() CheckSpec {
-	return CheckSpec{Skip: c.Skip, Mandatory: false}
+	return CheckSpec{Skip: c.Skip, Mandatory: false, Cloud: true}
 }
 
 type PathHTTPChecker struct {

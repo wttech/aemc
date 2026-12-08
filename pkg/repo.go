@@ -66,7 +66,9 @@ func (r Repo) Read(path string) (map[string]any, error) {
 		return nil, fmt.Errorf("cannot read properties of node '%s': %s", path, response.Status())
 	}
 	var props map[string]any
-	err = fmtx.UnmarshalJSON(response.RawBody(), &props)
+	if err = fmtx.UnmarshalJSON(response.RawBody(), &props); err != nil {
+		return nil, fmt.Errorf("cannot parse properties of node '%s': %w", path, err)
+	}
 	return props, nil
 }
 

@@ -2,7 +2,6 @@ package pkg
 
 import (
 	"bufio"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"github.com/samber/lo"
@@ -109,7 +108,11 @@ func (pm *PackageManager) byPID(pidConfig pkg.PID) (*Package, error) {
 }
 
 func (pm *PackageManager) List() (*pkg.List, error) {
-	resp, err := pm.instance.http.Request().Get(ListJson)
+	return pm.list(nil)
+}
+
+func (pm *PackageManager) list(params map[string]string) (*pkg.List, error) {
+	resp, err := pm.instance.http.Request().SetQueryParams(params).Get(ListJson)
 	if err != nil {
 		return nil, fmt.Errorf("%s > cannot request package list: %w", pm.instance.IDColor(), err)
 	} else if resp.IsError() {
@@ -135,17 +138,23 @@ func (pm *PackageManager) findInternal(pid string) (*pkg.ListItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := pm.instance.http.Request().SetQueryParam("name", pidConfig.Name).Get(ListJson)
+	// The path filter reads the package node directly, so it sees a package right after it is created or uploaded.
+	// Filtering by name goes through an asynchronous index on AEM as a Cloud Service and misses fresh packages for seconds.
+	// AEM versions that ignore the path filter answer with the whole list, which is matched the same way.
+	item, err := pm.findInList(pid, map[string]string{"path": pidConfig.RemotePath()})
+	if err != nil || item != nil {
+		return item, err
+	}
+	// A package stored under a non-standard file name lives at another path; the name filter finds it without listing all packages.
+	return pm.findInList(pid, map[string]string{"name": pidConfig.Name})
+}
+
+func (pm *PackageManager) findInList(pid string, params map[string]string) (*pkg.ListItem, error) {
+	list, err := pm.list(params)
 	if err != nil {
-		return nil, fmt.Errorf("%s > cannot request package list: %w", pm.instance.IDColor(), err)
-	} else if resp.IsError() {
-		return nil, fmt.Errorf("%s > cannot request package list: %s", pm.instance.IDColor(), resp.Status())
+		return nil, err
 	}
-	res := new(pkg.List)
-	if err = fmtx.UnmarshalJSON(resp.RawBody(), res); err != nil {
-		return nil, fmt.Errorf("%s > cannot parse package list response: %w", pm.instance.IDColor(), err)
-	}
-	item, ok := lo.Find(res.List, func(p pkg.ListItem) bool { return p.PID == pid })
+	item, ok := lo.Find(list.List, func(p pkg.ListItem) bool { return p.PID == pid })
 	if ok {
 		return &item, nil
 	}
@@ -440,13 +449,7 @@ func (pm *PackageManager) uploadOptimized(localPath string) (string, error) {
 		return "", err
 	}
 	request.Header.Set("Content-Type", m.FormDataContentType())
-	request.SetBasicAuth(pm.instance.user, pm.instance.password)
-	cv := pm.instance.manager.aem.config.Values()
-	transport := &http.Transport{}
-	if cv.GetBool("instance.http.ignore_ssl_errors") {
-		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
-	}
-	client := &http.Client{Transport: transport}
+	client := &http.Client{Transport: pm.instance.HTTP().Transport()}
 	response, err := client.Do(request)
 	if err != nil {
 		return "", fmt.Errorf("%s > cannot upload package '%s': %w", pm.instance.IDColor(), localPath, err)

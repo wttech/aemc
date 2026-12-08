@@ -337,14 +337,18 @@ func (n RepoNode) MarshalYAML() (interface{}, error) {
 func (n RepoNode) MarshalText() string {
 	state, err := n.State()
 	if err != nil {
-		return fmt.Sprintf("path '%s' state cannot be read\n", n.path)
+		return fmt.Sprintf("path '%s' state cannot be read: %s\n", n.path, err)
 	}
+	return state.MarshalText()
+}
+
+func (s RepoNodeState) MarshalText() string {
 	sb := bytes.NewBufferString("")
-	if state.Exists {
-		sb.WriteString(fmt.Sprintf("path '%s'\n", n.path))
-		sb.WriteString(fmtx.TblProps(state.Properties))
+	if s.Exists {
+		sb.WriteString(fmt.Sprintf("path '%s'\n", s.Path))
+		sb.WriteString(fmtx.TblProps(s.Properties))
 	} else {
-		sb.WriteString(fmt.Sprintf("path '%s' does not exist\n", n.path))
+		sb.WriteString(fmt.Sprintf("path '%s' does not exist\n", s.Path))
 	}
 	return sb.String()
 }

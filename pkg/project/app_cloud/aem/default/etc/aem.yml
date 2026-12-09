@@ -353,3 +353,20 @@ content:
           - "mix:versionable"
     # Unused namespaces to be skipped, removed from cleaned file
     namespaces_skipped: true
+
+# Adobe Cloud Manager, see README, section Cloud Manager
+cloudmanager:
+  # OAuth Server-to-Server credential of an Adobe Developer Console project with the Cloud Manager API
+  credentials:
+    type: oauth
+    client_id: ${AEM_CLOUDMANAGER_CLIENT_ID:-}
+    client_secret: ${AEM_CLOUDMANAGER_CLIENT_SECRET:-}
+    org_id: ${AEM_CLOUDMANAGER_ORG_ID:-}
+  # Names or IDs used when a command gets no '--program', '--environment' or '--pipeline'
+  program: ${AEM_CLOUDMANAGER_PROGRAM:-}
+  environment: ${AEM_CLOUDMANAGER_ENVIRONMENT:-}
+  pipeline: ${AEM_CLOUDMANAGER_PIPELINE:-}
+  execution:
+    # How often a running execution is read and how long it is awaited
+    interval: 30s
+    timeout: 2h

@@ -1,0 +1,25 @@
+{
+  "_totalNumberOfItems": 1,
+  "_embedded": {
+    "tenants": [
+      {
+        "id": "acme",
+        "imsOrgId": "ORG@AdobeOrg",
+        "_links": {
+          "self": {
+            "href": "/api/tenant/acme"
+          },
+          "http://ns.adobe.com/adobecloud/rel/programs": {
+            "href": "/api/tenant/acme/programs"
+          }
+        },
+        "imsTenantId": "acme-ims"
+      }
+    ]
+  },
+  "_links": {
+    "self": {
+      "href": "/api/tenants"
+    }
+  }
+}

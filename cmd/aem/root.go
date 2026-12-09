@@ -36,6 +36,7 @@ func (c *CLI) rootCmd() *cobra.Command {
 	cmd.AddCommand(c.fileCmd())
 	cmd.AddCommand(c.authCmd())
 	cmd.AddCommand(c.contentCmd())
+	cmd.AddCommand(c.cloudManagerCmd())
 
 	c.rootFlags(cmd)
 

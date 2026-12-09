@@ -1,0 +1,163 @@
+package cloudmanager
+
+import (
+	"context"
+	"errors"
+	"net/http"
+)
+
+// ErrBusy tells that a pipeline already runs an execution (412 Precondition Failed on start).
+var ErrBusy = errors.New("pipeline is busy with another execution")
+
+// Programs lists the programs of every tenant the credentials reach.
+func (c *Client) Programs(ctx context.Context) ([]Program, error) {
+	var tenants []Tenant
+	if err := GetAll(ctx, c, c.opts.EntryURL, func(list tenantList) int {
+		tenants = append(tenants, list.Embedded.Tenants...)
+		return len(list.Embedded.Tenants)
+	}); err != nil {
+		return nil, err
+	}
+	var programs []Program
+	for _, tenant := range tenants {
+		href, err := c.Follow(tenant.Links, "programs", nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := GetAll(ctx, c, href, func(list programList) int {
+			for _, program := range list.Embedded.Programs {
+				program.IMSTenantID = tenant.IMSTenantID
+				programs = append(programs, program)
+			}
+			return len(list.Embedded.Programs)
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return programs, nil
+}
+
+// Read reads a resource again through its 'self' link, e.g. a program listed without its links to pipelines and environments.
+func Read[T any](ctx context.Context, c *Client, links Links) (*T, error) {
+	href, err := Self(links)
+	if err != nil {
+		return nil, err
+	}
+	result := new(T)
+	if err := c.Get(ctx, href, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (c *Client) Environments(ctx context.Context, program Program) ([]Environment, error) {
+	href, err := c.Follow(program.Links, "environments", nil)
+	if err != nil {
+		return nil, err
+	}
+	var environments []Environment
+	err = GetAll(ctx, c, href, func(list environmentList) int {
+		environments = append(environments, list.Embedded.Environments...)
+		return len(list.Embedded.Environments)
+	})
+	return environments, err
+}
+
+func (c *Client) Pipelines(ctx context.Context, program Program) ([]Pipeline, error) {
+	href, err := c.Follow(program.Links, "pipelines", nil)
+	if err != nil {
+		return nil, err
+	}
+	var pipelines []Pipeline
+	err = GetAll(ctx, c, href, func(list pipelineList) int {
+		pipelines = append(pipelines, list.Embedded.Pipelines...)
+		return len(list.Embedded.Pipelines)
+	})
+	return pipelines, err
+}
+
+// SetRef points the build phases of a pipeline at a git branch or tag ('refs/tags/…') and returns the updated pipeline.
+func (c *Client) SetRef(ctx context.Context, pipeline Pipeline, ref string) (*Pipeline, error) {
+	href, err := Self(pipeline.Links)
+	if err != nil {
+		return nil, err
+	}
+	var phases []PipelinePhase
+	for _, phase := range pipeline.Phases {
+		if phase.Type == PhaseBuild {
+			phases = append(phases, PipelinePhase{Name: phase.Name, Type: PhaseBuild, RepositoryID: phase.RepositoryID, Branch: ref})
+		}
+	}
+	updated := new(Pipeline)
+	if err := c.Patch(ctx, href, map[string]any{"phases": phases}, updated); err != nil {
+		return nil, err
+	}
+	return updated, nil
+}
+
+// DeleteCache clears the build cache of a pipeline.
+func (c *Client) DeleteCache(ctx context.Context, pipeline Pipeline) error {
+	href, err := c.Follow(pipeline.Links, "cache", nil)
+	if err != nil {
+		return err
+	}
+	return c.Delete(ctx, href)
+}
+
+// CurrentExecution is the running execution of a pipeline, nil when the pipeline is idle (404 Not Found).
+func (c *Client) CurrentExecution(ctx context.Context, pipeline Pipeline) (*Execution, error) {
+	href, err := c.Follow(pipeline.Links, "execution", nil)
+	if err != nil {
+		return nil, err
+	}
+	execution := new(Execution)
+	if err := c.Get(ctx, href, execution); err != nil {
+		if HasStatus(err, http.StatusNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return execution, nil
+}
+
+// StartExecution starts a pipeline; ErrBusy when it already runs one.
+func (c *Client) StartExecution(ctx context.Context, pipeline Pipeline) (*Execution, error) {
+	href, err := c.Follow(pipeline.Links, "execution", nil)
+	if err != nil {
+		return nil, err
+	}
+	execution := new(Execution)
+	if err := c.Put(ctx, href, map[string]any{}, execution); err != nil {
+		if HasStatus(err, http.StatusPreconditionFailed) {
+			return nil, ErrBusy
+		}
+		return nil, err
+	}
+	return execution, nil
+}
+
+// Execution reads an execution of a pipeline by its ID.
+func (c *Client) Execution(ctx context.Context, pipeline Pipeline, id string) (*Execution, error) {
+	href, err := c.Follow(pipeline.Links, "execution/id", map[string]string{"executionId": id})
+	if err != nil {
+		return nil, err
+	}
+	execution := new(Execution)
+	if err := c.Get(ctx, href, execution); err != nil {
+		return nil, err
+	}
+	return execution, nil
+}
+
+// Executions lists the latest executions of a pipeline, newest first: the first page only, as the history is long.
+func (c *Client) Executions(ctx context.Context, pipeline Pipeline) ([]Execution, error) {
+	href, err := c.Follow(pipeline.Links, "executions", nil)
+	if err != nil {
+		return nil, err
+	}
+	var list executionList
+	if err := c.Get(ctx, href, &list); err != nil {
+		return nil, err
+	}
+	return list.Embedded.Executions, nil
+}

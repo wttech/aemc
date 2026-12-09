@@ -1,0 +1,21 @@
+{
+  "id": "1",
+  "name": "Acme",
+  "type": "aem_cloud_service",
+  "status": "ready",
+  "tenantId": "acme",
+  "_links": {
+    "self": {
+      "href": "/api/program/1"
+    },
+    "http://ns.adobe.com/adobecloud/rel/pipelines": {
+      "href": "/api/program/1/pipelines"
+    },
+    "http://ns.adobe.com/adobecloud/rel/environments": {
+      "href": "/api/program/1/environments"
+    },
+    "http://ns.adobe.com/adobecloud/rel/tenant": {
+      "href": "/api/tenant/acme"
+    }
+  }
+}

@@ -2,10 +2,8 @@ package instance
 
 import (
 	"fmt"
-	"slices"
-	"strings"
 
-	"github.com/go-viper/mapstructure/v2"
+	"github.com/wttech/aemc/pkg/common/unionx"
 )
 
 // CredentialsType discriminates the instance credentials union under 'instance.config.<id>.credentials.type'.
@@ -54,7 +52,7 @@ type BearerCredentials struct {
 func (c BearerCredentials) Type() CredentialsType { return CredentialsBearer }
 
 func (c BearerCredentials) validate() error {
-	return exactlyOne(map[string]string{"token": c.Token, "file": c.File})
+	return unionx.ExactlyOne(map[string]string{"token": c.Token, "file": c.File})
 }
 
 // IMSCredentials holds the technical account JSON from the AEM Developer Console, given as a file or as content.
@@ -66,18 +64,12 @@ type IMSCredentials struct {
 func (c IMSCredentials) Type() CredentialsType { return CredentialsIMS }
 
 func (c IMSCredentials) validate() error {
-	return exactlyOne(map[string]string{"file": c.File, "json": c.JSON})
+	return unionx.ExactlyOne(map[string]string{"file": c.File, "json": c.JSON})
 }
 
 // ParseCredentials decodes the credentials union: 'type' selects the variant, any other unknown key is an error.
 func ParseCredentials(settings map[string]any) (Credentials, error) {
-	typeValue, _ := settings["type"].(string)
-	fields := map[string]any{}
-	for k, v := range settings {
-		if k != "type" {
-			fields[k] = v
-		}
-	}
+	typeValue, fields := unionx.Split(settings)
 	var result Credentials
 	var err error
 	switch CredentialsType(typeValue) {
@@ -88,7 +80,7 @@ func ParseCredentials(settings map[string]any) (Credentials, error) {
 	case CredentialsIMS:
 		result, err = decodeCredentials[IMSCredentials](fields)
 	default:
-		return nil, fmt.Errorf("credentials 'type' must be one of: %s", strings.Join(CredentialsTypes(), ", "))
+		return nil, unionx.TypeError(CredentialsTypes())
 	}
 	if err != nil {
 		return nil, fmt.Errorf("credentials of type '%s': %w", typeValue, err)
@@ -97,31 +89,12 @@ func ParseCredentials(settings map[string]any) (Credentials, error) {
 }
 
 func decodeCredentials[T Credentials](fields map[string]any) (Credentials, error) {
-	var result T
-	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{Result: &result, ErrorUnused: true})
+	result, err := unionx.Decode[T](fields)
 	if err != nil {
-		return nil, err
-	}
-	if err := decoder.Decode(fields); err != nil {
 		return nil, err
 	}
 	if err := result.validate(); err != nil {
 		return nil, err
 	}
 	return result, nil
-}
-
-func exactlyOne(values map[string]string) error {
-	var keys, set []string
-	for k, v := range values {
-		keys = append(keys, "'"+k+"'")
-		if v != "" {
-			set = append(set, k)
-		}
-	}
-	if len(set) == 1 {
-		return nil
-	}
-	slices.Sort(keys)
-	return fmt.Errorf("exactly one of %s must be set", strings.Join(keys, " or "))
 }

@@ -1,0 +1,76 @@
+{
+  "id": "500",
+  "programId": "1",
+  "pipelineId": "10",
+  "status": "RUNNING",
+  "trigger": "MANUAL",
+  "user": "test-account@techacct.adobe.com",
+  "createdAt": "2026-12-08T10:00:00.000+0000",
+  "_embedded": {
+    "stepStates": [
+      {
+        "id": "1",
+        "stepId": "1",
+        "phaseId": "p",
+        "action": "build",
+        "status": "FINISHED",
+        "_links": {
+          "self": {
+            "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/1"
+          }
+        },
+        "branch": "main"
+      },
+      {
+        "id": "2",
+        "stepId": "2",
+        "phaseId": "p",
+        "action": "deploy",
+        "status": "FINISHED",
+        "_links": {
+          "self": {
+            "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/2"
+          }
+        },
+        "environmentType": "stage",
+        "environment": "acme-stage"
+      },
+      {
+        "id": "3",
+        "stepId": "3",
+        "phaseId": "p",
+        "action": "approval",
+        "status": "WAITING",
+        "_links": {
+          "self": {
+            "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/3"
+          }
+        },
+        "environmentType": "prod",
+        "environment": "acme-prod"
+      },
+      {
+        "id": "4",
+        "stepId": "4",
+        "phaseId": "p",
+        "action": "deploy",
+        "status": "NOT_STARTED",
+        "_links": {
+          "self": {
+            "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/4"
+          }
+        },
+        "environmentType": "prod",
+        "environment": "acme-prod"
+      }
+    ]
+  },
+  "_links": {
+    "self": {
+      "href": "/api/program/1/pipeline/10/execution/500"
+    },
+    "http://ns.adobe.com/adobecloud/rel/pipeline": {
+      "href": "/api/program/1/pipeline/10"
+    }
+  }
+}

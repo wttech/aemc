@@ -1,0 +1,30 @@
+{
+  "_totalNumberOfItems": 2,
+  "_embedded": {
+    "programs": [
+      {
+        "id": "1",
+        "name": "Acme",
+        "type": "aem_cloud_service",
+        "status": "ready",
+        "tenantId": "acme",
+        "_links": {
+          "self": {
+            "href": "/api/program/1"
+          },
+          "http://ns.adobe.com/adobecloud/rel/tenant": {
+            "href": "/api/tenant/acme"
+          }
+        }
+      }
+    ]
+  },
+  "_links": {
+    "self": {
+      "href": "/api/tenant/acme/programs"
+    },
+    "next": {
+      "href": "/api/tenant/acme/programs?start=1&limit=1"
+    }
+  }
+}

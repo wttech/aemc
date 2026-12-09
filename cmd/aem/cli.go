@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -32,6 +33,21 @@ const (
 	OutputChanged  = "changed"
 	OutputInstance = "instance"
 )
+
+// Output statuses; an error carrying its own status (pkg.ExitStatusError) adds more, each with its exit code.
+const (
+	StatusOk    = "ok"
+	StatusError = "error"
+)
+
+var exitCodes = map[string]int{
+	StatusOk:                0,
+	StatusError:             1,
+	pkg.ExitStatusFailed:    2,
+	pkg.ExitStatusCancelled: 3,
+	pkg.ExitStatusTimeout:   4,
+	pkg.ExitStatusBusy:      5,
+}
 
 type CLI struct {
 	cmd     *cobra.Command
@@ -66,6 +82,7 @@ func NewCLI() *CLI {
 // OutputResponse defines a structure of data to be printed
 type OutputResponse struct {
 	Msg     string         `yaml:"msg" json:"msg"`
+	Status  string         `yaml:"status" json:"status"`
 	Failed  bool           `yaml:"failed" json:"failed"`
 	Changed bool           `yaml:"changed" json:"changed"`
 	Log     string         `yaml:"log" json:"log"`
@@ -77,6 +94,7 @@ type OutputResponse struct {
 func outputResponseDefault() *OutputResponse {
 	return &OutputResponse{
 		Msg:     "",
+		Status:  StatusOk,
 		Failed:  false,
 		Changed: false,
 		Log:     "",
@@ -190,10 +208,17 @@ func (c *CLI) onEnd() {
 		c.printOutputMarshaled()
 	}
 
-	if c.outputResponse.Failed {
-		os.Exit(1)
+	os.Exit(c.exitCode())
+}
+
+func (c *CLI) exitCode() int {
+	if code, ok := exitCodes[c.outputResponse.Status]; ok {
+		return code
 	}
-	os.Exit(0)
+	if c.outputResponse.Failed {
+		return exitCodes[StatusError]
+	}
+	return exitCodes[StatusOk]
 }
 
 func (c *CLI) elapsed() time.Duration {
@@ -368,17 +393,23 @@ func (c *CLI) Changed(message string) {
 
 func (c *CLI) Success(message string, changed bool) {
 	c.outputResponse.Failed = false
+	c.outputResponse.Status = StatusOk
 	c.outputResponse.Changed = changed
 	c.outputResponse.Msg = message
 }
 
 func (c *CLI) Fail(msg string) {
 	c.outputResponse.Failed = true
+	c.outputResponse.Status = StatusError
 	c.outputResponse.Msg = msg
 }
 
 func (c *CLI) Error(err error) {
 	c.Fail(fmt.Sprintf("%s", err))
+	var statusErr pkg.ExitStatusError
+	if errors.As(err, &statusErr) {
+		c.outputResponse.Status = statusErr.ExitStatus()
+	}
 }
 
 func (c *CLI) ReadInput(out any) error {

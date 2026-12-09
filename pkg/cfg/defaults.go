@@ -83,6 +83,9 @@ func (c *Config) setDefaults() {
 	v.SetDefault("cm.execution.step.status.success", []string{"FINISHED"})
 	v.SetDefault("cm.execution.step.status.failure", []string{"ERROR", "FAILED", "CANCELLED", "ROLLED_BACK", "INCOMPLETE"})
 	v.SetDefault("cm.execution.step.status.cancelled", []string{"CANCELLED"})
+	v.SetDefault("cm.execution.step.log.interval", time.Second*5)
+	v.SetDefault("cm.execution.step.log.timeout", time.Minute*10)
+	v.SetDefault("cm.execution.step.log.tail_lines", 50)
 
 	v.SetDefault("instance.cloud.devconsole.path", "/adobe/experimental/devconsole-expires-20261015/devconsole")
 	v.SetDefault("instance.cloud.devconsole.timeout", time.Second*30)

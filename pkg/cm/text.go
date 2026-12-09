@@ -49,3 +49,7 @@ func (s StepState) MarshalText() string {
 	}
 	return text
 }
+
+func (m Metric) MarshalText() string {
+	return fmt.Sprintf("metric '%s' (%s): %s, expected %s %s, %s", m.KPI, m.Severity, m.ActualValue, m.Comparator, m.ExpectedValue, metricResult(m))
+}

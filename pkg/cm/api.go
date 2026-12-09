@@ -166,7 +166,7 @@ func (c *Client) Executions(ctx context.Context, pipeline Pipeline) ([]Execution
 
 // StepMetrics reads the quality-gate metrics of a step.
 func (c *Client) StepMetrics(ctx context.Context, step StepState) (*StepMetrics, error) {
-	href, err := c.Follow(step.Links, "pipeline/metrics", nil)
+	href, err := c.Follow(step.Links, relMetrics, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func (c *Client) StepMetrics(ctx context.Context, step StepState) (*StepMetrics,
 // StepLogURL is the signed, short-lived address of a step log; file names another log of the step, e.g. 'sonarLogFile'.
 // The address is outside the Cloud Manager API, so it is read without the credentials.
 func (c *Client) StepLogURL(ctx context.Context, step StepState, file string) (string, error) {
-	href, err := c.Follow(step.Links, "pipeline/logs", nil)
+	href, err := c.Follow(step.Links, relLogs, nil)
 	if err != nil {
 		return "", err
 	}

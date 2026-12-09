@@ -465,3 +465,10 @@ cm:
         success: ["FINISHED"]
         failure: ["ERROR", "FAILED", "CANCELLED", "ROLLED_BACK", "INCOMPLETE"]
         cancelled: ["CANCELLED"]
+      log:
+        # How often a followed step log is read again
+        interval: 5s
+        # Time limit of reading a step log
+        timeout: 10m
+        # Lines of the failed step's log shown when an execution fails (0 shows none)
+        tail_lines: 50

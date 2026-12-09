@@ -88,6 +88,15 @@ func AwaitExecution(ctx context.Context, client *Client, pipeline Pipeline, exec
 	}
 }
 
+// StepRunning tells whether the step of the given ID has started and not ended yet.
+func (s Statuses) StepRunning(execution Execution, stepID string) bool {
+	step, ok := lo.Find(execution.Steps(), func(step StepState) bool { return step.ID == stepID })
+	if !ok || step.Status == "" || step.Status == "NOT_STARTED" {
+		return ok && !s.over(execution)
+	}
+	return !lo.Contains(s.StepSuccess, step.Status) && !lo.Contains(s.StepFailure, step.Status) && !s.over(execution)
+}
+
 // warnUnknown logs once each status no configured set knows; an empty status, which Cloud Manager gives while a step settles, is not one.
 func (s Statuses) warnUnknown(execution Execution, warned map[string]bool) {
 	statuses := append([]string{execution.Status}, lo.Map(execution.Steps(), func(step StepState, _ int) string { return step.Status })...)
@@ -214,6 +223,15 @@ func (s Statuses) ended(execution Execution, met bool, until ExecutionUntil) (bo
 func (s Statuses) endedError(execution Execution, step *StepState, until ExecutionUntil) *ExecutionEndedError {
 	cancelled := lo.Contains(s.Cancelled, execution.Status) || (step != nil && lo.Contains(s.StepCancelled, step.Status))
 	return &ExecutionEndedError{Execution: execution, Cancelled: cancelled, Step: step, Awaited: until}
+}
+
+// FindStep finds the selected step of an execution; an error when it has none or the selector is ambiguous.
+func FindStep(execution Execution, selector StepSelector) (*StepState, error) {
+	step, err := selectStep(execution, selector)
+	if err == nil && step == nil {
+		err = fmt.Errorf("execution '%s' has no step '%s'; its steps: %s", execution.ID, selector, stepLabels(execution.Steps()))
+	}
+	return step, err
 }
 
 // selectStep finds the step of an action, optionally on an environment type; nil when the execution has no such step yet.

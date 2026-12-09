@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/wttech/aemc/pkg/cm"
+	"github.com/wttech/aemc/pkg/common/fmtx"
 )
 
 func (c *CLI) cloudManagerCmd() *cobra.Command {
@@ -261,6 +263,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 						c.SetOutput("refRestored", guard.Restored())
 					}
 				}
+				c.failedStepLog(ctx, client, err)
 				if c.executionOutput(execution, err) {
 					return
 				}
@@ -351,6 +354,7 @@ func (c *CLI) cmExecutionCmd() *cobra.Command {
 			c.executionURL(*program, *execution)
 			opts := cm.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout"), Watch: advance}
 			execution, err := c.aem.CloudManager().AwaitExecution(ctx, client, *pipeline, *execution, opts)
+			c.failedStepLog(ctx, client, err)
 			if c.executionOutput(execution, err) {
 				return
 			}
@@ -363,7 +367,220 @@ func (c *CLI) cmExecutionCmd() *cobra.Command {
 	cmd.AddCommand(awaitCmd)
 	cmd.AddCommand(c.cmExecutionDecisionCmd(cm.DecisionAdvance))
 	cmd.AddCommand(c.cmExecutionDecisionCmd(cm.DecisionCancel))
+	cmd.AddCommand(c.cmExecutionStepCmd())
+	cmd.AddCommand(c.cmExecutionSummaryCmd())
+	cmd.AddCommand(c.cmExecutionReportCmd())
 	return cmd
+}
+
+func (c *CLI) cmExecutionStepCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "step",
+		Short: "Read the log and metrics of an execution step",
+	}
+	logCmd := &cobra.Command{
+		Use:   "log",
+		Short: "Download or follow the log of a step",
+		Long: "Download the log of a step, or follow it while the step runs with '--follow'.\n" +
+			"The log is written to '--file', else to the standard output, which needs the text output format.",
+		Run: func(cmd *cobra.Command, args []string) {
+			name, _ := cmd.Flags().GetString("name")
+			follow, _ := cmd.Flags().GetBool("follow")
+			file, _ := cmd.Flags().GetString("file")
+			if file == "" && c.outputFormat != fmtx.Text {
+				c.Error(fmt.Errorf("flag 'file' is needed with output format '%s', as the log would mix with the output", c.outputFormat))
+				return
+			}
+			ctx, stop := interruptible()
+			defer stop()
+			client, _, pipeline, execution, step, ok := c.selectedStep(ctx, cmd)
+			if !ok {
+				return
+			}
+			address, err := client.StepLogURL(ctx, *step, name)
+			if err != nil {
+				c.Error(err)
+				return
+			}
+			out, closeOut, err := logTarget(file)
+			if err != nil {
+				c.Error(err)
+				return
+			}
+			defer closeOut()
+			manager := c.aem.CloudManager()
+			reader := manager.LogReader()
+			if follow {
+				err = reader.Follow(ctx, address, out, func(ctx context.Context) (bool, error) {
+					return manager.StepRunning(ctx, client, *pipeline, *execution, *step)
+				})
+			} else {
+				err = reader.Download(ctx, address, out)
+			}
+			if err != nil {
+				c.Error(err)
+				return
+			}
+			if file != "" {
+				c.SetOutput("file", file)
+			}
+			c.Ok(fmt.Sprintf("log of step '%s' of execution '%s' read", step.Label(), execution.ID))
+		},
+	}
+	c.executionSelectFlags(logCmd)
+	c.stepSelectFlag(logCmd)
+	logCmd.Flags().String("name", "", "Another log of the step, e.g. 'sonarLogFile' of 'codeQuality'")
+	logCmd.Flags().Bool("follow", false, "Follow the log while the step runs")
+	logCmd.Flags().String("file", "", "File to write the log to")
+	cmd.AddCommand(logCmd)
+
+	metricsCmd := &cobra.Command{
+		Use:   "metrics",
+		Short: "Read the quality-gate metrics of a step",
+		Run: func(cmd *cobra.Command, args []string) {
+			ctx := context.Background()
+			client, _, _, execution, step, ok := c.selectedStep(ctx, cmd)
+			if !ok {
+				return
+			}
+			metrics, err := client.StepMetrics(ctx, *step)
+			if err != nil {
+				c.Error(err)
+				return
+			}
+			c.SetOutput("metrics", metrics.Metrics)
+			failed := lo.CountBy(metrics.Metrics, func(m cm.Metric) bool { return m.Failed() })
+			c.Ok(fmt.Sprintf("metrics of step '%s' of execution '%s' read (%d, failed: %d)", step.Label(), execution.ID, len(metrics.Metrics), failed))
+		},
+	}
+	c.executionSelectFlags(metricsCmd)
+	c.stepSelectFlag(metricsCmd)
+	cmd.AddCommand(metricsCmd)
+	return cmd
+}
+
+func (c *CLI) cmExecutionSummaryCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "summary",
+		Short: "Write a Markdown summary of an execution, e.g. for a CI job summary",
+		Long: "Write a Markdown summary of an execution: its steps and their quality-gate metrics.\n" +
+			"For a GitHub Actions job summary, use '--file \"$GITHUB_STEP_SUMMARY\"'.",
+		Run: func(cmd *cobra.Command, args []string) {
+			file, _ := cmd.Flags().GetString("file")
+			report, ok := c.executionReport(cmd)
+			if !ok {
+				return
+			}
+			markdown := report.Markdown()
+			if file == "" {
+				c.SetOutput("summary", markdown)
+			} else if err := os.WriteFile(file, []byte(markdown), 0o644); err != nil {
+				c.Error(fmt.Errorf("cannot write summary to '%s': %w", file, err))
+				return
+			}
+			c.Ok(fmt.Sprintf("summary of execution '%s' written", report.Execution.ID))
+		},
+	}
+	c.executionSelectFlags(cmd)
+	cmd.Flags().String("file", "", "File to write the summary to, else it is in the output field 'summary'")
+	return cmd
+}
+
+func (c *CLI) cmExecutionReportCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "report",
+		Short: "Write a JUnit XML report of an execution, for CI test reports",
+		Long: "Write a JUnit XML report of an execution: a test case per step and per quality-gate metric.\n" +
+			"A failed step, and a failed metric that is not informational nor overridden, is a failure; a step that did not run is skipped.",
+		Run: func(cmd *cobra.Command, args []string) {
+			file, _ := cmd.Flags().GetString("file")
+			report, ok := c.executionReport(cmd)
+			if !ok {
+				return
+			}
+			data, err := report.JUnit(c.aem.CloudManager().ExecutionSettings().Status)
+			if err == nil {
+				err = os.WriteFile(file, data, 0o644)
+			}
+			if err != nil {
+				c.Error(fmt.Errorf("cannot write JUnit report to '%s': %w", file, err))
+				return
+			}
+			c.SetOutput("file", file)
+			c.Ok(fmt.Sprintf("JUnit report of execution '%s' written", report.Execution.ID))
+		},
+	}
+	c.executionSelectFlags(cmd)
+	cmd.Flags().String("file", "", "File to write the report to, e.g. 'cloudmanager-junit.xml'")
+	_ = cmd.MarkFlagRequired("file")
+	return cmd
+}
+
+// executionReport reads the selected execution with its metrics.
+func (c *CLI) executionReport(cmd *cobra.Command) (cm.ExecutionReport, bool) {
+	ctx := context.Background()
+	client, program, pipeline, execution, ok := c.selectedExecution(ctx, cmd, 0)
+	if !ok {
+		return cm.ExecutionReport{}, false
+	}
+	if execution == nil {
+		c.Error(fmt.Errorf("pipeline '%s' runs no execution; name one with '--execution'", pipeline.Name))
+		return cm.ExecutionReport{}, false
+	}
+	return c.aem.CloudManager().ExecutionReport(ctx, client, *program, *pipeline, *execution), true
+}
+
+func (c *CLI) stepSelectFlag(cmd *cobra.Command) {
+	cmd.Flags().String("step", "", "Step: <action>[:<environmentType>], e.g. 'build' or 'deploy:prod'")
+	_ = cmd.MarkFlagRequired("step")
+}
+
+// selectedStep reads the selected execution and finds the step named by '--step'.
+func (c *CLI) selectedStep(ctx context.Context, cmd *cobra.Command) (*cm.Client, *cm.Program, *cm.Pipeline, *cm.Execution, *cm.StepState, bool) {
+	value, _ := cmd.Flags().GetString("step")
+	selector, err := cm.ParseStepSelector(value)
+	if err != nil {
+		c.Error(err)
+		return nil, nil, nil, nil, nil, false
+	}
+	client, program, pipeline, execution, ok := c.selectedExecution(ctx, cmd, 0)
+	if !ok {
+		return nil, nil, nil, nil, nil, false
+	}
+	if execution == nil {
+		c.Error(fmt.Errorf("pipeline '%s' runs no execution; name one with '--execution'", pipeline.Name))
+		return nil, nil, nil, nil, nil, false
+	}
+	step, err := cm.FindStep(*execution, selector)
+	if err != nil {
+		c.Error(err)
+		return nil, nil, nil, nil, nil, false
+	}
+	return client, program, pipeline, execution, step, true
+}
+
+// failedStepLog logs the end of the failed step's log; a log that cannot be read is only mentioned, as the failure is reported anyway.
+func (c *CLI) failedStepLog(ctx context.Context, client *cm.Client, err error) {
+	step, tail, logErr := c.aem.CloudManager().FailedStepLog(ctx, client, err)
+	switch {
+	case step == nil:
+	case logErr != nil:
+		log.Warnf("step '%s' > cannot read its log: %s", step.Label(), logErr)
+	default:
+		log.Errorf("step '%s' failed; its log ends with:\n%s", step.Label(), strings.Join(tail, "\n"))
+	}
+}
+
+// logTarget is the file to write a log to, else the standard output.
+func logTarget(file string) (io.Writer, func(), error) {
+	if file == "" {
+		return os.Stdout, func() {}, nil
+	}
+	f, err := os.Create(file)
+	if err != nil {
+		return nil, nil, fmt.Errorf("cannot create log file '%s': %w", file, err)
+	}
+	return f, func() { _ = f.Close() }, nil
 }
 
 func (c *CLI) cmExecutionDecisionCmd(decision string) *cobra.Command {

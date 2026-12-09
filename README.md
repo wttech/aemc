@@ -752,6 +752,13 @@ cm:
         success: ["FINISHED"]
         failure: ["ERROR", "FAILED", "CANCELLED", "ROLLED_BACK", "INCOMPLETE"]
         cancelled: ["CANCELLED"]
+      log:
+        # How often a followed step log is read again
+        interval: 5s
+        # Time limit of reading a step log
+        timeout: 10m
+        # Lines of the failed step's log shown when an execution fails (0 shows none)
+        tail_lines: 50
 ```
 
 ## Variables in config file
@@ -944,13 +951,15 @@ This is experimental: Adobe offers no public API for hibernation, so AEM Compose
 
 ## Cloud Manager
 
-`aem cloudmanager` (alias `cm`) reads programs, environments and pipelines of [Adobe Cloud Manager](https://developer.adobe.com/experience-cloud/cloud-manager/reference/api/), runs pipelines and awaits their executions, e.g. to deploy from any CI and continue once the release is out.
+`aem cloudmanager` (alias `cm`) reads programs, environments and pipelines of [Adobe Cloud Manager](https://developer.adobe.com/experience-cloud/cloud-manager/reference/api/), runs pipelines, awaits, advances and cancels their executions and reports them, e.g. to deploy from any CI and continue once the release is out.
 
 - **One-click deployment:** one command starts a pipeline on the branch of the CI job and follows it to the end, with exit codes a job can act on and a link to the execution in Cloud Manager.
 - **Safe to retry:** a retried job picks up the execution its first attempt started, and a start is never sent twice, also when its answer was lost ([details](#running-pipelines-from-ci)).
 - **Resilient:** Cloud Manager maintenance, rate limits and outages are waited out; errors that will not pass end the wait at once.
 - **Branch deployments without a mess:** the branch the build takes is checked, and the pipeline is pointed back at its previous branch, never over someone else's change.
 - **Await exactly what you need:** the end of an execution, an approval, a step on an environment or an AMS deploy command, within a time limit.
+- **Releases decided from CI:** approvals, managed and paused deployments are advanced or cancelled by a command that is safe to repeat; a quality gate is overridden only when asked.
+- **Why it failed, in the job log:** the end of the failed step's log is shown, and a Markdown summary and a JUnit report put steps and quality-gate metrics into the CI's own views.
 - **One binary:** the same command on Linux, macOS and Windows, in GitHub Actions, GitLab CI or locally, instead of scripts around `curl` and `jq`.
 
 For example:
@@ -959,6 +968,8 @@ For example:
 aem cm program list
 aem cm pipeline run --pipeline "Dev Deploy" --ref release/1.2 --await
 aem cm execution await --pipeline "Prod Deploy" --current --until step=approval:prod
+aem cm execution advance --pipeline "Prod Deploy" --current --step approval:prod
+aem cm execution step log --pipeline "Prod Deploy" --current --step deploy:prod --follow
 aem cm environment await --environment acme-stage
 ```
 
@@ -991,7 +1002,10 @@ cm:
 - Starting an execution is never repeated blindly. A start Cloud Manager refuses with 503 (maintenance) or 429 is repeated, honouring `Retry-After`. When the answer to a start is lost, the running execution is read instead and taken as this run's only when these credentials started it at that moment; otherwise the command fails and says to check before running again.
 - While awaiting, outages of the API (network errors, 5xx) are waited out until `--timeout`, while failures that will repeat (e.g. 403, 404, refused credentials) end the wait at once. Ctrl+C or a cancelled job (SIGTERM) ends the wait with the command to follow the execution again; the execution itself goes on.
 - With `--ref` and `--await`, the branch the build step takes is checked against the requested one (exit code 2 when someone changed the pipeline at the same moment). `--ref-restore` points the pipeline back at its previous ref once the build has taken the code, not earlier, as the build reads the ref when it starts; when the start is refused, at once; also when the job is cancelled. A retried job that attaches did not change the ref itself, so it knows the ref to restore only when named: `--ref-restore=main`. The ref is left as it is when someone else changed it meanwhile, or when it cannot be told whether the start happened.
+- `--if-busy cancel` cancels the running execution, whoever started it, waits until it has ended and starts a new one.
 - `execution await --current --wait-start 10m` waits for an execution a git push triggers, then follows it.
+- No single job should wait days for a person: a production release is `--until step=approval:prod` in one job, and `execution advance --step approval:prod` followed by `execution await` in a later, manual job. With `--step`, `advance` and `cancel` check which step waits and report a step already decided as unchanged, so they are safe to repeat; a lost answer is told by reading the execution again. `--auto-advance approval,managed` advances the named steps while awaiting, for pipelines whose releases CI decides. A failed quality gate is overridden only with `--override-metrics`.
+- When an execution fails, the end of the failed step's log is shown (`cm.execution.step.log.tail_lines`). `execution summary --file "$GITHUB_STEP_SUMMARY"` writes a Markdown summary of steps and quality-gate metrics, and `execution report --file cloudmanager-junit.xml` a JUnit report for the CI's test view. Logs are read from the signed addresses Cloud Manager gives, without sending the credentials there.
 - Changing the ref and starting are two API calls, so run one deployment per pipeline at a time with the CI's own concurrency control:
 
 ```yaml

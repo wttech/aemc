@@ -139,6 +139,7 @@ func (f *fakeCloudManager) aem(t *testing.T) *pkg.AEM {
 	v.Set("cm.execution.interval", time.Millisecond)
 	v.Set("cm.execution.start_skew", 24*time.Hour*365*10) // the fixtures were created long ago
 	v.Set("cm.environment.interval", time.Millisecond)
+	v.Set("cm.execution.step.log.interval", time.Millisecond)
 	return pkg.NewAEM(config)
 }
 

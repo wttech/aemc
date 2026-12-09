@@ -258,12 +258,22 @@ func (m *Metric) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// SeverityImportant marks a metric whose failure stops the pipeline until someone overrides it.
-const SeverityImportant = "important"
+// Severities of metrics: a failed critical metric fails the pipeline, a failed important one holds it until someone
+// overrides it, a failed informational one only informs.
+const (
+	SeverityCritical      = "critical"
+	SeverityImportant     = "important"
+	SeverityInformational = "informational"
+)
 
-// Blocking tells whether the metric failed and holds the pipeline.
+// Blocking tells whether the metric failed and holds the pipeline until someone overrides it.
 func (m Metric) Blocking() bool {
 	return m.Severity == SeverityImportant && !m.Passed
+}
+
+// Failed tells whether the metric failed a quality gate: any severity but informational, unless it was overridden.
+func (m Metric) Failed() bool {
+	return !m.Passed && !m.Override && m.Severity != SeverityInformational
 }
 
 // overridden is the metric as read, marked to be overridden.

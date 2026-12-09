@@ -42,6 +42,9 @@
         "_links": {
           "self": {
             "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/3"
+          },
+          "http://ns.adobe.com/adobecloud/rel/pipeline/logs": {
+            "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/3/logs"
           }
         },
         "environmentType": "dev",

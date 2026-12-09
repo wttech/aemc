@@ -26,10 +26,12 @@ const (
 	ActionSchedule = "schedule"
 )
 
-// The step links a decision goes through.
+// Link relations of a step.
 const (
 	relAdvance = "pipeline/advance"
 	relCancel  = "pipeline/cancel"
+	relLogs    = "pipeline/logs"
+	relMetrics = "pipeline/metrics"
 )
 
 // StepSelector selects a step by its action and, when the action repeats, by its environment type, e.g. 'deploy:prod'.
@@ -129,14 +131,7 @@ func Decide(ctx context.Context, client *Client, statuses Statuses, pipeline Pip
 // decisionStep finds the step to decide: the selected one, else the waiting one (advance) or the current one (cancel).
 func (s Statuses) decisionStep(execution Execution, opts DecideOptions) (*StepState, error) {
 	if opts.Step != nil {
-		step, err := selectStep(execution, *opts.Step)
-		if err != nil {
-			return nil, err
-		}
-		if step == nil {
-			return nil, fmt.Errorf("execution '%s' has no step '%s'; its steps: %s", execution.ID, opts.Step, stepLabels(execution.Steps()))
-		}
-		return step, nil
+		return FindStep(execution, *opts.Step)
 	}
 	if opts.Decision == DecisionCancel {
 		if s.over(execution) {

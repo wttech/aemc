@@ -15,7 +15,7 @@ import (
 )
 
 // CloudManager reaches Adobe Cloud Manager with the credentials under 'cm.credentials'.
-// Programs, environments and pipelines are addressed by name or ID, defaulting to 'cm.program' and alike.
+// Programs, environments and pipelines are addressed by name or ID, defaulting to 'cm.program.default' and alike.
 type CloudManager struct {
 	aem *AEM
 
@@ -28,9 +28,9 @@ func NewCloudManager(aem *AEM) *CloudManager {
 	cv := aem.config.Values()
 	return &CloudManager{
 		aem:         aem,
-		Program:     cv.GetString("cm.program"),
-		Environment: cv.GetString("cm.environment"),
-		Pipeline:    cv.GetString("cm.pipeline"),
+		Program:     cv.GetString("cm.program.default"),
+		Environment: cv.GetString("cm.environment.default"),
+		Pipeline:    cv.GetString("cm.pipeline.default"),
 	}
 }
 
@@ -167,7 +167,7 @@ func (m *CloudManager) FindProgram(ctx context.Context, ref string) (*cm.Client,
 	}
 	ref = lo.Ternary(ref != "", ref, m.Program)
 	if ref == "" {
-		return nil, nil, fmt.Errorf("name the program with '--program' or 'cm.program'")
+		return nil, nil, fmt.Errorf("name the program with '--program' or 'cm.program.default'")
 	}
 	programs, err := client.Programs(ctx)
 	if err != nil {
@@ -193,7 +193,7 @@ func (m *CloudManager) FindEnvironment(ctx context.Context, programRef, ref stri
 	}
 	ref = lo.Ternary(ref != "", ref, m.Environment)
 	if ref == "" {
-		return nil, nil, fmt.Errorf("name the environment with '--environment' or 'cm.environment'")
+		return nil, nil, fmt.Errorf("name the environment with '--environment' or 'cm.environment.default'")
 	}
 	environments, err := client.Environments(ctx, *program)
 	if err != nil {
@@ -211,7 +211,7 @@ func (m *CloudManager) FindPipeline(ctx context.Context, programRef, ref string)
 	}
 	ref = lo.Ternary(ref != "", ref, m.Pipeline)
 	if ref == "" {
-		return nil, nil, nil, fmt.Errorf("name the pipeline with '--pipeline' or 'cm.pipeline'")
+		return nil, nil, nil, fmt.Errorf("name the pipeline with '--pipeline' or 'cm.pipeline.default'")
 	}
 	pipelines, err := client.Pipelines(ctx, *program)
 	if err != nil {
@@ -243,7 +243,7 @@ func (m *CloudManager) Identity() string {
 	return userID
 }
 
-// ExecutionSettings say how executions are awaited, after 'cm.execution.*' and 'cm.step.*'.
+// ExecutionSettings say how executions are awaited, after 'cm.execution.*' and 'cm.execution.step.*'.
 func (m *CloudManager) ExecutionSettings() cm.ExecutionSettings {
 	cv := m.aem.config.Values()
 	return cm.ExecutionSettings{
@@ -254,20 +254,20 @@ func (m *CloudManager) ExecutionSettings() cm.ExecutionSettings {
 			Terminal:      cv.GetStringSlice("cm.execution.status.terminal"),
 			Success:       cv.GetStringSlice("cm.execution.status.success"),
 			Cancelled:     cv.GetStringSlice("cm.execution.status.cancelled"),
-			StepWaiting:   cv.GetStringSlice("cm.step.status.waiting"),
-			StepSuccess:   cv.GetStringSlice("cm.step.status.success"),
-			StepFailure:   cv.GetStringSlice("cm.step.status.failure"),
-			StepCancelled: cv.GetStringSlice("cm.step.status.cancelled"),
+			StepWaiting:   cv.GetStringSlice("cm.execution.step.status.waiting"),
+			StepSuccess:   cv.GetStringSlice("cm.execution.step.status.success"),
+			StepFailure:   cv.GetStringSlice("cm.execution.step.status.failure"),
+			StepCancelled: cv.GetStringSlice("cm.execution.step.status.cancelled"),
 		},
 	}
 }
 
-// EnvironmentSettings say how environments are awaited, after 'cm.environment_status.*'.
+// EnvironmentSettings say how environments are awaited, after 'cm.environment.*'.
 func (m *CloudManager) EnvironmentSettings() cm.EnvironmentSettings {
 	cv := m.aem.config.Values()
 	return cm.EnvironmentSettings{
-		Interval:       cv.GetDuration("cm.environment_status.interval"),
-		Ready:          cv.GetStringSlice("cm.environment_status.ready"),
+		Interval:       cv.GetDuration("cm.environment.interval"),
+		Ready:          cv.GetStringSlice("cm.environment.status.ready"),
 		RequestTimeout: cv.GetDuration("cm.api.timeout"),
 	}
 }

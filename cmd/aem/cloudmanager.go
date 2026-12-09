@@ -25,8 +25,8 @@ func (c *CLI) cloudManagerCmd() *cobra.Command {
 	}
 	cv := c.config.Values()
 	for _, name := range []string{"program", "environment", "pipeline"} {
-		cmd.PersistentFlags().String(name, cv.GetString("cm."+name), fmt.Sprintf("Name or ID of the %s", name))
-		_ = cv.BindPFlag("cm."+name, cmd.PersistentFlags().Lookup(name))
+		cmd.PersistentFlags().String(name, cv.GetString("cm."+name+".default"), fmt.Sprintf("Name or ID of the %s", name))
+		_ = cv.BindPFlag("cm."+name+".default", cmd.PersistentFlags().Lookup(name))
 	}
 	cmd.AddCommand(c.cmProgramCmd())
 	cmd.AddCommand(c.cmEnvironmentCmd())
@@ -112,11 +112,11 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 	awaitCmd := &cobra.Command{
 		Use:   "await",
 		Short: "Wait until the environment is ready",
-		Long:  "Wait until the environment has a status of 'cm.environment_status.ready'.",
+		Long:  "Wait until the environment has a status of 'cm.environment.status.ready'.",
 		Run: func(cmd *cobra.Command, args []string) {
 			ctx, stop := interruptible()
 			defer stop()
-			timeout := c.durationFlag(cmd, "timeout", "cm.environment_status.timeout")
+			timeout := c.durationFlag(cmd, "timeout", "cm.environment.timeout")
 			environment, err := c.aem.CloudManager().AwaitEnvironment(ctx, "", "", timeout)
 			if environment != nil {
 				c.SetOutput("environment", environment)
@@ -128,7 +128,7 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 			c.Ok(fmt.Sprintf("environment '%s' is %s", environment.Name, environment.Status))
 		},
 	}
-	awaitCmd.Flags().Duration("timeout", 0, "How long to wait (default 'cm.environment_status.timeout')")
+	awaitCmd.Flags().Duration("timeout", 0, "How long to wait (default 'cm.environment.timeout')")
 	cmd.AddCommand(awaitCmd)
 	return cmd
 }

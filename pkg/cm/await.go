@@ -95,7 +95,7 @@ func (s Statuses) warnUnknown(execution Execution, warned map[string]bool) {
 		if status == "" || warned[status] || lo.Contains(s.known(), status) || lo.Contains(s.StepSuccess, status) || lo.Contains(s.StepFailure, status) {
 			continue
 		}
-		log.Warnf("execution '%s' > unknown status '%s'; judged by 'cm.execution.status.*' and 'cm.step.status.*'", execution.ID, status)
+		log.Warnf("execution '%s' > unknown status '%s'; judged by 'cm.execution.status.*' and 'cm.execution.step.status.*'", execution.ID, status)
 		warned[status] = true
 	}
 }

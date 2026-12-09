@@ -133,12 +133,12 @@ func (f *fakeCloudManager) aem(t *testing.T) *pkg.AEM {
 	v.Set("cm.api.retry_wait", time.Millisecond)
 	v.Set("cm.api.retry_max_wait", time.Millisecond)
 	v.Set("cm.credentials", map[string]any{"type": "bearer", "token": cmToken(t), "client_id": "test-client", "org_id": "ORG@AdobeOrg"})
-	v.Set("cm.program", "Acme")
-	v.Set("cm.pipeline", "Dev Deploy")
-	v.Set("cm.environment", "acme-stage")
+	v.Set("cm.program.default", "Acme")
+	v.Set("cm.pipeline.default", "Dev Deploy")
+	v.Set("cm.environment.default", "acme-stage")
 	v.Set("cm.execution.interval", time.Millisecond)
 	v.Set("cm.execution.start_skew", 24*time.Hour*365*10) // the fixtures were created long ago
-	v.Set("cm.environment_status.interval", time.Millisecond)
+	v.Set("cm.environment.interval", time.Millisecond)
 	return pkg.NewAEM(config)
 }
 

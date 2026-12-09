@@ -14,7 +14,7 @@ import (
 )
 
 // liveCloudManager reaches the real Cloud Manager with an OAuth Server-to-Server credential, as configured by
-// AEM_CM_CLIENT_ID, AEM_CM_CLIENT_SECRET, AEM_CM_ORG_ID, AEM_CM_PROGRAM and AEM_CM_PIPELINE.
+// AEM_CM_CLIENT_ID, AEM_CM_CLIENT_SECRET, AEM_CM_ORG_ID, AEM_CM_PROGRAM_DEFAULT and AEM_CM_PIPELINE_DEFAULT.
 // The tests only read: no pipeline is started.
 func liveCloudManager(t *testing.T) *pkg.CloudManager {
 	t.Helper()
@@ -26,7 +26,7 @@ func liveCloudManager(t *testing.T) *pkg.CloudManager {
 		}
 		credentials[key] = value
 	}
-	for _, name := range []string{"AEM_CM_PROGRAM", "AEM_CM_PIPELINE"} {
+	for _, name := range []string{"AEM_CM_PROGRAM_DEFAULT", "AEM_CM_PIPELINE_DEFAULT"} {
 		if os.Getenv(name) == "" {
 			t.Fatalf("set %s", name)
 		}

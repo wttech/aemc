@@ -233,6 +233,23 @@ instance:
         timeout: 10m
         delay: 10s
 
+  # AEM as a Cloud Service environments
+  cloud:
+    # Developer Console API, used to hibernate and wake sandbox environments (experimental, no public API)
+    devconsole:
+      path: "/adobe/experimental/devconsole-expires-20261015/devconsole"
+      timeout: 30s
+    # Awaiting a release (e.g. after waking an environment)
+    release:
+      interval: 15s
+      timeout: 30m
+    # Text of the page AEM shows instead of content while the environment is hibernated
+    hibernation:
+      marker: "hibernated"
+    # Wake a hibernated environment on demand, when a command needs it
+    dehibernate:
+      auto: false
+
 base:
   # Location of library files (AEM SDK ZIP, Quickstart JAR & License, Crypto keys, service packs, additional packages, etc.)
   lib_dir: aem/home/lib
@@ -354,6 +371,11 @@ content:
     # Unused namespaces to be skipped, removed from cleaned file
     namespaces_skipped: true
 
+# Adobe IMS, issuing access tokens for AEM as a Cloud Service instance credentials
+ims:
+  http:
+    timeout: 30s
+
 # Adobe Cloud Manager options ('aem cloudmanager', alias 'cm')
 cm:
   # Credential of an Adobe Developer Console project with the Cloud Manager API
@@ -364,11 +386,6 @@ cm:
     client_id: ${AEM_CM_CLIENT_ID:-}
     client_secret: ${AEM_CM_CLIENT_SECRET:-}
     org_id: ${AEM_CM_ORG_ID:-}
-
-  # Names or IDs used when a command gets no '--program', '--environment' or '--pipeline'
-  program: ${AEM_CM_PROGRAM:-}
-  environment: ${AEM_CM_ENVIRONMENT:-}
-  pipeline: ${AEM_CM_PIPELINE:-}
 
   # Cloud Manager API
   api:
@@ -393,28 +410,35 @@ cm:
   ui:
     execution_url: "https://experience.adobe.com/#/@{tenant}/cloud-manager/pipelineexecution.html/program/{program}/pipeline/{pipeline}/execution/{execution}"
 
+  # Each of program, environment and pipeline has a 'default': its name or ID, used when a command gets no '--program', '--environment' or '--pipeline'
+  program:
+    default: ${AEM_CM_PROGRAM_DEFAULT:-}
+
+  environment:
+    default: ${AEM_CM_ENVIRONMENT_DEFAULT:-}
+    # Awaiting an environment, e.g. after waking it
+    interval: 30s
+    timeout: 1h
+    status:
+      ready: ["ready"]
+
+  pipeline:
+    default: ${AEM_CM_PIPELINE_DEFAULT:-}
+
   execution:
     # How often a running execution is read and how long it is awaited
     interval: 30s
     timeout: 2h
     # When the answer to a start is lost, how much earlier than the start the running execution may be created to be taken as this run's
     start_skew: 1m
-    # Statuses judging an execution, so a status Adobe adds is handled by configuration
+    # Statuses judging an execution and its steps, so a status Adobe adds is handled by configuration
     status:
       terminal: ["FINISHED", "CANCELLED", "ERROR", "FAILED"]
       success: ["FINISHED"]
       cancelled: ["CANCELLED", "CANCELLING"]
-
-  # Statuses judging a step of an execution
-  step:
-    status:
-      waiting: ["WAITING"]
-      success: ["FINISHED"]
-      failure: ["ERROR", "FAILED", "CANCELLED", "ROLLED_BACK", "INCOMPLETE"]
-      cancelled: ["CANCELLED"]
-
-  # Awaiting an environment, e.g. after waking it
-  environment_status:
-    ready: ["ready"]
-    interval: 30s
-    timeout: 1h
+    step:
+      status:
+        waiting: ["WAITING"]
+        success: ["FINISHED"]
+        failure: ["ERROR", "FAILED", "CANCELLED", "ROLLED_BACK", "INCOMPLETE"]
+        cancelled: ["CANCELLED"]

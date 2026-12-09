@@ -68,7 +68,7 @@ description = "Hibernate and wake the AEM as a Cloud Service sandbox environment
 run = "go test -count=1 -timeout=45m -tags=cloud_test,cloud_slow_test -run=TestCloudHibernationCycle -v ./pkg/"
 
 [tasks."test:cm"]
-description = "Read Cloud Manager with a real credential (require AEM_CM_CLIENT_ID, _CLIENT_SECRET, _ORG_ID, _PROGRAM and _PIPELINE)"
+description = "Read Cloud Manager with a real credential (require AEM_CM_CLIENT_ID, _CLIENT_SECRET, _ORG_ID, _PROGRAM_DEFAULT and _PIPELINE_DEFAULT)"
 run = "go test -count=1 -tags=cm_test -run=TestCloudManagerLive -v ./pkg/"
 
 [tasks.vet]

@@ -10,7 +10,6 @@ import (
 	"github.com/wttech/aemc/pkg/common/fmtx"
 	"github.com/wttech/aemc/pkg/common/pathx"
 	"os"
-	"strings"
 )
 
 const (
@@ -37,11 +36,12 @@ func NewConfig() *Config {
 	result.setDefaults()
 	result.readFromFile(FileEffective())
 	result.readFromEnv()
+	result.warnSectionEnvVars()
 	return result
 }
 
 func (c *Config) readFromEnv() {
-	c.viper.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	c.viper.SetEnvKeyReplacer(envKeyReplacer)
 	c.viper.SetEnvPrefix(EnvPrefix)
 	c.viper.AutomaticEnv()
 }

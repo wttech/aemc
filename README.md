@@ -806,6 +806,8 @@ Simply add prefix `AEM_` then each level of nested YAML object join with `_` and
 
 For example: `instance.local.quickstart.dist_file` could be overridden by environment variable `AEM_INSTANCE_LOCAL_QUICKSTART_DIST_FILE`
 
+A variable is named after a single option, never after a section: `AEM_CM_PIPELINE` would hide every option under `cm.pipeline` (e.g. `cm.pipeline.default`), so AEM Compose warns when such a variable is set.
+
 Also note that some configuration options may be ultimately overridden by CLI flags, like `--output-format`.
 
 ## Context-specific customization
@@ -978,7 +980,7 @@ cm:
 - `oauth` is an OAuth Server-to-Server credential of an Adobe Developer Console project with the Cloud Manager API and a product profile granting a Cloud Manager role, such as Deployment Manager to run pipelines. `bearer` takes a ready access token instead (`token` or `file`, with `client_id` and `org_id`), e.g. from `aio login`, acting with your own roles; it is never renewed. As with instance credentials, the `credentials` block stays in the config file and only references environment variables.
 - `--until` says what `--await` and `execution await` wait for: `finished` (the default), `waiting` (any step awaits a decision, such as an approval), `step=<action>[:<environmentType>]` (that step awaits a decision, or has already passed it), `step-finished=<action>[:<environmentType>]`, or `deploy-command=<type>:<instance>` (an AMS deploy command has passed, e.g. `detach:dispatcher1`).
 - Exit codes tell outcomes apart: 0 ok, 1 error, 2 failed, 3 cancelled, 4 timeout, 5 busy. The output field `status` holds the same (`ok`, `error`, `failed`, …), and `url` links the execution in Cloud Manager.
-- Environment variables `AEM_<KEY>` override any key, e.g. `AEM_CM_PIPELINE_DEFAULT` for `cm.pipeline.default`. A variable named after a section, such as `AEM_CM_PIPELINE`, hides every key under it, so it is never used.
+- Environment variables override any key, e.g. `AEM_CM_PIPELINE_DEFAULT` for `cm.pipeline.default` (see [configuration precedence](#configuration-precedence)).
 - Statuses are judged by `cm.execution.status.*` and `cm.execution.step.status.*`, so a status Adobe adds is handled by configuration; an unknown one is logged once.
 
 ### Running pipelines from CI

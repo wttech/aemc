@@ -1,0 +1,33 @@
+{
+  "_totalNumberOfItems": 1,
+  "_embedded": {
+    "executions": [
+      {
+        "id": "500",
+        "programId": "1",
+        "pipelineId": "10",
+        "status": "FINISHED",
+        "trigger": "MANUAL",
+        "user": "jane@acme",
+        "createdAt": "2026-12-08T10:00:00.000+0000",
+        "_embedded": {
+          "stepStates": []
+        },
+        "_links": {
+          "self": {
+            "href": "/api/program/1/pipeline/10/execution/500"
+          },
+          "http://ns.adobe.com/adobecloud/rel/pipeline": {
+            "href": "/api/program/1/pipeline/10"
+          }
+        },
+        "finishedAt": "2026-12-08T10:45:00.000+0000"
+      }
+    ]
+  },
+  "_links": {
+    "self": {
+      "href": "/api/program/1/pipeline/10/executions"
+    }
+  }
+}

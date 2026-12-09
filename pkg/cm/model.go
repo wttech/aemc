@@ -1,0 +1,228 @@
+package cm
+
+import (
+	"encoding/json"
+	"strconv"
+	"time"
+)
+
+// Models are tolerant readers (Fowler): they hold only the fields AEM Compose uses, unknown fields are ignored and statuses stay strings,
+// so a value Adobe adds is evaluated against configured status sets instead of failing a decode.
+
+type Tenant struct {
+	ID          string `json:"id" yaml:"id"`
+	IMSOrgID    string `json:"imsOrgId" yaml:"ims_org_id"`
+	IMSTenantID string `json:"imsTenantId" yaml:"ims_tenant_id"`
+	Links       Links  `json:"_links" yaml:"-"`
+}
+
+type tenantList struct {
+	page
+	Embedded struct {
+		Tenants []Tenant `json:"tenants"`
+	} `json:"_embedded"`
+}
+
+type Program struct {
+	ID       string `json:"id" yaml:"id"`
+	Name     string `json:"name" yaml:"name"`
+	Type     string `json:"type" yaml:"type"`
+	Status   string `json:"status" yaml:"status"`
+	TenantID string `json:"tenantId" yaml:"tenant_id"`
+	// IMSTenantID comes from the tenant the program was listed under; Cloud Manager's web addresses use it.
+	IMSTenantID string `json:"imsTenantId,omitempty" yaml:"ims_tenant_id,omitempty"`
+	Links       Links  `json:"_links" yaml:"-"`
+}
+
+type programList struct {
+	page
+	Embedded struct {
+		Programs []Program `json:"programs"`
+	} `json:"_embedded"`
+}
+
+type Environment struct {
+	ID        string `json:"id" yaml:"id"`
+	ProgramID string `json:"programId" yaml:"program_id"`
+	Name      string `json:"name" yaml:"name"`
+	Type      string `json:"type" yaml:"type"`
+	Status    string `json:"status" yaml:"status"`
+	Region    string `json:"region,omitempty" yaml:"region,omitempty"`
+	Links     Links  `json:"_links" yaml:"-"`
+}
+
+type environmentList struct {
+	page
+	Embedded struct {
+		Environments []Environment `json:"environments"`
+	} `json:"_embedded"`
+}
+
+type Pipeline struct {
+	ID             string          `json:"id" yaml:"id"`
+	ProgramID      string          `json:"programId" yaml:"program_id"`
+	Name           string          `json:"name" yaml:"name"`
+	Trigger        string          `json:"trigger" yaml:"trigger"`
+	Status         string          `json:"status" yaml:"status"`
+	LastStartedAt  string          `json:"lastStartedAt,omitempty" yaml:"last_started_at,omitempty"`
+	LastFinishedAt string          `json:"lastFinishedAt,omitempty" yaml:"last_finished_at,omitempty"`
+	Phases         []PipelinePhase `json:"phases" yaml:"phases"`
+	Links          Links           `json:"_links" yaml:"-"`
+}
+
+// PipelinePhase is a phase of a pipeline; a build phase names the git ref it builds.
+type PipelinePhase struct {
+	Name            string `json:"name,omitempty" yaml:"name,omitempty"`
+	Type            string `json:"type" yaml:"type"`
+	RepositoryID    string `json:"repositoryId,omitempty" yaml:"repository_id,omitempty"`
+	Branch          string `json:"branch,omitempty" yaml:"branch,omitempty"`
+	EnvironmentID   string `json:"environmentId,omitempty" yaml:"environment_id,omitempty"`
+	EnvironmentType string `json:"environmentType,omitempty" yaml:"environment_type,omitempty"`
+}
+
+// PhaseBuild is the phase type that builds code from a git ref.
+const PhaseBuild = "BUILD"
+
+// Ref is the git ref of the build phases, empty for a pipeline without one.
+func (p Pipeline) Ref() string {
+	for _, phase := range p.Phases {
+		if phase.Type == PhaseBuild {
+			return phase.Branch
+		}
+	}
+	return ""
+}
+
+type pipelineList struct {
+	page
+	Embedded struct {
+		Pipelines []Pipeline `json:"pipelines"`
+	} `json:"_embedded"`
+}
+
+type Execution struct {
+	ID         string `json:"id" yaml:"id"`
+	ProgramID  string `json:"programId" yaml:"program_id"`
+	PipelineID string `json:"pipelineId" yaml:"pipeline_id"`
+	Status     string `json:"status" yaml:"status"`
+	Trigger    string `json:"trigger" yaml:"trigger"`
+	User       string `json:"user,omitempty" yaml:"user,omitempty"`
+	CreatedAt  string `json:"createdAt,omitempty" yaml:"created_at,omitempty"`
+	FinishedAt string `json:"finishedAt,omitempty" yaml:"finished_at,omitempty"`
+	Embedded   struct {
+		StepStates []StepState `json:"stepStates" yaml:"step_states"`
+	} `json:"_embedded" yaml:"embedded"`
+	Links Links `json:"_links" yaml:"-"`
+}
+
+// Steps are the step states in execution order.
+func (e Execution) Steps() []StepState {
+	return e.Embedded.StepStates
+}
+
+// Branch is the git branch or tag the execution builds, once its build step tells; empty before.
+func (e Execution) Branch() string {
+	for _, step := range e.Steps() {
+		if step.Action == ActionBuild && step.Branch != "" {
+			return step.Branch
+		}
+	}
+	return ""
+}
+
+// CreatedTime is when the execution was created; zero when Cloud Manager gave no parsable time.
+func (e Execution) CreatedTime() time.Time {
+	created, err := time.Parse(timeLayout, e.CreatedAt)
+	if err != nil {
+		return time.Time{}
+	}
+	return created
+}
+
+// ActionBuild is the action of the step that builds the code.
+const ActionBuild = "build"
+
+// timeLayout is how Cloud Manager writes times, e.g. '2026-12-08T10:00:00.000+0000'.
+const timeLayout = "2006-01-02T15:04:05.000-0700"
+
+type executionList struct {
+	page
+	Embedded struct {
+		Executions []Execution `json:"executions"`
+	} `json:"_embedded"`
+}
+
+type StepState struct {
+	ID              string      `json:"id" yaml:"id"`
+	StepID          string      `json:"stepId" yaml:"step_id"`
+	PhaseID         string      `json:"phaseId" yaml:"phase_id"`
+	Action          string      `json:"action" yaml:"action"`
+	Status          string      `json:"status" yaml:"status"`
+	EnvironmentType string      `json:"environmentType,omitempty" yaml:"environment_type,omitempty"`
+	Environment     string      `json:"environment,omitempty" yaml:"environment,omitempty"`
+	Branch          string      `json:"branch,omitempty" yaml:"branch,omitempty"`
+	CommitID        string      `json:"commitId,omitempty" yaml:"commit_id,omitempty"`
+	StartedAt       string      `json:"startedAt,omitempty" yaml:"started_at,omitempty"`
+	FinishedAt      string      `json:"finishedAt,omitempty" yaml:"finished_at,omitempty"`
+	Details         StepDetails `json:"details" yaml:"details,omitempty"`
+	Links           Links       `json:"_links" yaml:"-"`
+}
+
+// StepDetails carries the AMS deploy commands of a deploy step.
+type StepDetails struct {
+	DeployCommands         DeployCommands `json:"deployCommands,omitempty" yaml:"deploy_commands,omitempty"`
+	CurrentDeployCommandID FlexString     `json:"currentDeployCommandId,omitempty" yaml:"current_deploy_command_id,omitempty"`
+}
+
+// DeployCommand is one command of an AMS deploy step, e.g. detaching a dispatcher from the load balancer.
+type DeployCommand struct {
+	ID       FlexString `json:"id" yaml:"id"`
+	Type     string     `json:"type" yaml:"type"`
+	Instance string     `json:"instance,omitempty" yaml:"instance,omitempty"`
+}
+
+// DeployCommands reads the deploy commands as an array, or as a string holding that array, which the API specification declares.
+type DeployCommands []DeployCommand
+
+func (d *DeployCommands) UnmarshalJSON(data []byte) error {
+	var encoded string
+	if err := json.Unmarshal(data, &encoded); err == nil {
+		if encoded == "" {
+			return nil
+		}
+		data = []byte(encoded)
+	}
+	var commands []DeployCommand
+	if err := json.Unmarshal(data, &commands); err != nil {
+		return err
+	}
+	*d = commands
+	return nil
+}
+
+// FlexString reads an identifier given as a string or a number.
+type FlexString string
+
+func (f *FlexString) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		*f = FlexString(text)
+		return nil
+	}
+	var number json.Number
+	if err := json.Unmarshal(data, &number); err != nil {
+		return err
+	}
+	*f = FlexString(number.String())
+	return nil
+}
+
+func (f FlexString) String() string {
+	return string(f)
+}
+
+// Int is the identifier as a number, for ordering deploy commands; zero when it is not one.
+func (f FlexString) Int() int {
+	n, _ := strconv.Atoi(string(f))
+	return n
+}

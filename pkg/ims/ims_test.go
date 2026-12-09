@@ -34,6 +34,24 @@ func TestParseAccessToken(t *testing.T) {
 	assert.ErrorContains(t, err, "empty")
 }
 
+func TestTokenUserID(t *testing.T) {
+	t.Parallel()
+
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"user_id": "ABC@techacct.adobe.com"}).SignedString([]byte("k"))
+	require.NoError(t, err)
+	userID, err := TokenUserID(token)
+	require.NoError(t, err)
+	assert.Equal(t, "ABC@techacct.adobe.com", userID)
+
+	token, err = jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "x"}).SignedString([]byte("k"))
+	require.NoError(t, err)
+	_, err = TokenUserID(token)
+	assert.ErrorContains(t, err, "no 'user_id' claim")
+
+	_, err = TokenUserID("not-a-jwt")
+	assert.Error(t, err)
+}
+
 func TestExpiresInMillis(t *testing.T) {
 	t.Parallel()
 

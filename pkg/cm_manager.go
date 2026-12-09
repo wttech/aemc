@@ -1,0 +1,333 @@
+package pkg
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/samber/lo"
+	log "github.com/sirupsen/logrus"
+	"github.com/wttech/aemc/pkg/cm"
+	"github.com/wttech/aemc/pkg/ims"
+	"golang.org/x/oauth2"
+)
+
+// CloudManager reaches Adobe Cloud Manager with the credentials under 'cm.credentials'.
+// Programs, environments and pipelines are addressed by name or ID, defaulting to 'cm.program.default' and alike.
+type CloudManager struct {
+	aem *AEM
+
+	Program     string
+	Environment string
+	Pipeline    string
+}
+
+func NewCloudManager(aem *AEM) *CloudManager {
+	cv := aem.config.Values()
+	return &CloudManager{
+		aem:         aem,
+		Program:     cv.GetString("cm.program.default"),
+		Environment: cv.GetString("cm.environment.default"),
+		Pipeline:    cv.GetString("cm.pipeline.default"),
+	}
+}
+
+// Client builds the API client; the token is shared for the whole run through the IMS manager.
+func (m *CloudManager) Client() (*cm.Client, error) {
+	cv := m.aem.config.Values()
+	credentials, err := m.credentials()
+	if err != nil {
+		return nil, err
+	}
+	source, err := m.tokenSource(credentials)
+	if err != nil {
+		return nil, err
+	}
+	apiKey, orgID := credentials.Headers()
+	return cm.New(cm.Options{
+		EntryURL:     cv.GetString("cm.api.entry_url"),
+		RelPrefix:    cv.GetString("cm.api.rel_prefix"),
+		Transport:    &cloudManagerTransport{source: source, apiKey: apiKey, orgID: orgID, base: http.DefaultTransport.(*http.Transport).Clone()},
+		Timeout:      cv.GetDuration("cm.api.timeout"),
+		Retries:      cv.GetInt("cm.api.retries"),
+		RetryWait:    cv.GetDuration("cm.api.retry_wait"),
+		RetryMaxWait: cv.GetDuration("cm.api.retry_max_wait"),
+		Debug:        cv.GetBool("cm.api.debug"),
+		RequestLog:   redactRequestLog,
+		ResponseLog:  redactResponseLog,
+	}), nil
+}
+
+func (m *CloudManager) credentials() (cm.Credentials, error) {
+	cv := m.aem.config.Values()
+	const key = "cm.credentials"
+	if !cv.IsSet(key) {
+		return nil, fmt.Errorf("set '%s' to reach Cloud Manager (see README, section Cloud Manager)", key)
+	}
+	settings := cv.GetStringMap(key)
+	for name := range settings {
+		settings[name] = cv.Get(key + "." + name) // honours environment variable overrides
+	}
+	credentials, err := cm.ParseCredentials(settings)
+	if err != nil {
+		return nil, err
+	}
+	if oauth, ok := credentials.(cm.OAuthCredentials); ok && len(oauth.Scopes) == 0 {
+		oauth.Scopes = cv.GetStringSlice("cm.ims.scopes")
+		credentials = oauth
+	}
+	return credentials, nil
+}
+
+func (m *CloudManager) tokenSource(credentials cm.Credentials) (*ims.CachedSource, error) {
+	cv := m.aem.config.Values()
+	switch c := credentials.(type) {
+	case cm.OAuthCredentials:
+		key := "cloudmanager:oauth:" + hashed(c.ClientID+":"+c.ClientSecret)
+		return m.aem.IMSManager().Source(key, true, func(client *http.Client) (oauth2.TokenSource, error) {
+			return ims.NewClientCredentialsSource(client, cv.GetString("cm.ims.endpoint"), c.ClientID, c.ClientSecret, c.Scopes), nil
+		})
+	case cm.BearerCredentials:
+		key := "cloudmanager:bearer:" + hashed(c.Token)
+		if c.File != "" {
+			key = "cloudmanager:bearer:file:" + c.File
+		}
+		return m.aem.IMSManager().Source(key, false, func(_ *http.Client) (oauth2.TokenSource, error) {
+			data := []byte(c.Token)
+			if c.File != "" {
+				var err error
+				if data, err = readCredentialsFile(c.File); err != nil {
+					return nil, err
+				}
+			}
+			token, err := ims.ParseAccessToken(data)
+			if err != nil {
+				return nil, err
+			}
+			return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token}), nil
+		})
+	default:
+		return nil, fmt.Errorf("unsupported Cloud Manager credentials of type '%s'", credentials.Type())
+	}
+}
+
+// cloudManagerTransport adds the access token, API key and IMS organization to every request, and renews a rejected token once.
+type cloudManagerTransport struct {
+	source *ims.CachedSource
+	apiKey string
+	orgID  string
+	base   http.RoundTripper
+}
+
+func (t *cloudManagerTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := t.send(request)
+	if err != nil || response.StatusCode != http.StatusUnauthorized {
+		return response, err
+	}
+	t.source.Invalidate()
+	if !t.source.Refreshable() || !replayable(request) {
+		return response, nil
+	}
+	closeBody(response)
+	retried, err := rewind(request)
+	if err != nil {
+		return nil, err
+	}
+	return t.send(retried)
+}
+
+func (t *cloudManagerTransport) send(request *http.Request) (*http.Response, error) {
+	token, err := t.source.Token()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", cm.ErrToken, err)
+	}
+	authorized := request.Clone(request.Context())
+	token.SetAuthHeader(authorized)
+	authorized.Header.Set("x-api-key", t.apiKey)
+	authorized.Header.Set("x-gw-ims-org-id", t.orgID)
+	return t.base.RoundTrip(authorized)
+}
+
+// Programs lists the programs the credentials reach.
+func (m *CloudManager) Programs(ctx context.Context) ([]cm.Program, error) {
+	client, err := m.Client()
+	if err != nil {
+		return nil, err
+	}
+	return client.Programs(ctx)
+}
+
+// FindProgram reads the program named or identified by ref, or the default program when ref is empty.
+func (m *CloudManager) FindProgram(ctx context.Context, ref string) (*cm.Client, *cm.Program, error) {
+	client, err := m.Client()
+	if err != nil {
+		return nil, nil, err
+	}
+	ref = lo.Ternary(ref != "", ref, m.Program)
+	if ref == "" {
+		return nil, nil, fmt.Errorf("name the program with '--program' or 'cm.program.default'")
+	}
+	programs, err := client.Programs(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	listed, err := findByRef(programs, ref, "program", func(p cm.Program) (string, string) { return p.ID, p.Name })
+	if err != nil {
+		return nil, nil, err
+	}
+	program, err := cm.Read[cm.Program](ctx, client, listed.Links)
+	if err != nil {
+		return nil, nil, err
+	}
+	program.IMSTenantID = listed.IMSTenantID
+	return client, program, nil
+}
+
+// FindEnvironment reads the environment named or identified by ref in a program, or the default one when ref is empty.
+func (m *CloudManager) FindEnvironment(ctx context.Context, programRef, ref string) (*cm.Client, *cm.Environment, error) {
+	client, program, err := m.FindProgram(ctx, programRef)
+	if err != nil {
+		return nil, nil, err
+	}
+	ref = lo.Ternary(ref != "", ref, m.Environment)
+	if ref == "" {
+		return nil, nil, fmt.Errorf("name the environment with '--environment' or 'cm.environment.default'")
+	}
+	environments, err := client.Environments(ctx, *program)
+	if err != nil {
+		return nil, nil, err
+	}
+	environment, err := findByRef(environments, ref, "environment", func(e cm.Environment) (string, string) { return e.ID, e.Name })
+	return client, environment, err
+}
+
+// FindPipeline reads the pipeline named or identified by ref in a program, or the default one when ref is empty.
+func (m *CloudManager) FindPipeline(ctx context.Context, programRef, ref string) (*cm.Client, *cm.Program, *cm.Pipeline, error) {
+	client, program, err := m.FindProgram(ctx, programRef)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	ref = lo.Ternary(ref != "", ref, m.Pipeline)
+	if ref == "" {
+		return nil, nil, nil, fmt.Errorf("name the pipeline with '--pipeline' or 'cm.pipeline.default'")
+	}
+	pipelines, err := client.Pipelines(ctx, *program)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	pipeline, err := findByRef(pipelines, ref, "pipeline", func(p cm.Pipeline) (string, string) { return p.ID, p.Name })
+	return client, program, pipeline, err
+}
+
+// Identity is the IMS user the credentials act as, as Cloud Manager records it in 'execution.user'; empty when the token does not tell.
+func (m *CloudManager) Identity() string {
+	credentials, err := m.credentials()
+	if err != nil {
+		return ""
+	}
+	source, err := m.tokenSource(credentials)
+	if err != nil {
+		return ""
+	}
+	token, err := source.Token()
+	if err != nil {
+		return ""
+	}
+	userID, err := ims.TokenUserID(token.AccessToken)
+	if err != nil {
+		log.Debugf("Cloud Manager identity is unknown: %s", err)
+		return ""
+	}
+	return userID
+}
+
+// ExecutionSettings say how executions are awaited, after 'cm.execution.*' and 'cm.execution.step.*'.
+func (m *CloudManager) ExecutionSettings() cm.ExecutionSettings {
+	cv := m.aem.config.Values()
+	return cm.ExecutionSettings{
+		Interval:  cv.GetDuration("cm.execution.interval"),
+		Timeout:   cv.GetDuration("cm.execution.timeout"),
+		StartSkew: cv.GetDuration("cm.execution.start_skew"),
+		Status: cm.Statuses{
+			Terminal:      cv.GetStringSlice("cm.execution.status.terminal"),
+			Success:       cv.GetStringSlice("cm.execution.status.success"),
+			Cancelled:     cv.GetStringSlice("cm.execution.status.cancelled"),
+			StepWaiting:   cv.GetStringSlice("cm.execution.step.status.waiting"),
+			StepSuccess:   cv.GetStringSlice("cm.execution.step.status.success"),
+			StepFailure:   cv.GetStringSlice("cm.execution.step.status.failure"),
+			StepCancelled: cv.GetStringSlice("cm.execution.step.status.cancelled"),
+		},
+	}
+}
+
+// EnvironmentSettings say how environments are awaited, after 'cm.environment.*'.
+func (m *CloudManager) EnvironmentSettings() cm.EnvironmentSettings {
+	cv := m.aem.config.Values()
+	return cm.EnvironmentSettings{
+		Interval:       cv.GetDuration("cm.environment.interval"),
+		Ready:          cv.GetStringSlice("cm.environment.status.ready"),
+		RequestTimeout: cv.GetDuration("cm.api.timeout"),
+	}
+}
+
+// RunPipeline starts a pipeline, or attaches to its running execution, as the identity of the configured credentials.
+func (m *CloudManager) RunPipeline(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, opts cm.RunOptions) (cm.PipelineRun, error) {
+	runner := cm.Runner{Client: client, Identity: m.Identity(), StartSkew: m.ExecutionSettings().StartSkew}
+	return runner.Run(ctx, pipeline, opts)
+}
+
+// AwaitExecution polls an execution with the configured settings.
+func (m *CloudManager) AwaitExecution(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, execution cm.Execution, opts cm.AwaitOptions) (*cm.Execution, error) {
+	return cm.AwaitExecution(ctx, client, pipeline, execution, m.ExecutionSettings(), opts)
+}
+
+// AwaitStart polls a pipeline until it runs an execution.
+func (m *CloudManager) AwaitStart(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, timeout time.Duration) (*cm.Execution, error) {
+	return cm.AwaitStart(ctx, client, pipeline, m.ExecutionSettings(), timeout)
+}
+
+// NewRefGuard guards the ref an execution builds, judging its steps by the configured statuses.
+func (m *CloudManager) NewRefGuard(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, ref, restoreTo string) *cm.RefGuard {
+	return cm.NewRefGuard(ctx, client, m.ExecutionSettings().Status, pipeline, ref, restoreTo)
+}
+
+// AwaitEnvironment polls the environment named or identified by ref in a program until it is ready.
+func (m *CloudManager) AwaitEnvironment(ctx context.Context, programRef, ref string, timeout time.Duration) (*cm.Environment, error) {
+	read := func(ctx context.Context) (*cm.Environment, error) {
+		_, environment, err := m.FindEnvironment(ctx, programRef, ref)
+		return environment, err
+	}
+	return cm.AwaitEnvironment(ctx, lo.CoalesceOrEmpty(ref, m.Environment), read, m.EnvironmentSettings(), timeout)
+}
+
+// ExecutionURL is the address of an execution in Cloud Manager's web interface, after 'cm.ui.execution_url'.
+func (m *CloudManager) ExecutionURL(program cm.Program, execution cm.Execution) string {
+	if program.IMSTenantID == "" {
+		return ""
+	}
+	return strings.NewReplacer(
+		"{tenant}", program.IMSTenantID,
+		"{program}", execution.ProgramID,
+		"{pipeline}", execution.PipelineID,
+		"{execution}", execution.ID,
+	).Replace(m.aem.config.Values().GetString("cm.ui.execution_url"))
+}
+
+// findByRef matches an ID first, then a name; a name shared by several items is ambiguous.
+func findByRef[T any](items []T, ref string, kind string, identify func(T) (string, string)) (*T, error) {
+	if item, ok := lo.Find(items, func(i T) bool { id, _ := identify(i); return id == ref }); ok {
+		return &item, nil
+	}
+	named := lo.Filter(items, func(i T, _ int) bool { _, name := identify(i); return name == ref })
+	switch len(named) {
+	case 1:
+		return &named[0], nil
+	case 0:
+		names := lo.Map(items, func(i T, _ int) string { id, name := identify(i); return fmt.Sprintf("%s (%s)", name, id) })
+		return nil, fmt.Errorf("%s '%s' not found; available: %s", kind, ref, strings.Join(names, ", "))
+	default:
+		return nil, fmt.Errorf("%s name '%s' is ambiguous; use its ID", kind, ref)
+	}
+}

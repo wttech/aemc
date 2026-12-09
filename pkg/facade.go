@@ -18,6 +18,7 @@ type AEM struct {
 	vendorManager   *VendorManager
 	instanceManager *InstanceManager
 	imsManager      *IMSManager
+	cloudManager    *CloudManager
 	contentManager  *ContentManager
 }
 
@@ -33,6 +34,7 @@ func NewAEM(config *cfg.Config) *AEM {
 	result.baseOpts = NewBaseOpts(result)
 	result.vendorManager = NewVendorManager(result)
 	result.imsManager = NewIMSManager(result)
+	result.cloudManager = NewCloudManager(result)
 	result.instanceManager = NewInstanceManager(result)
 	result.contentManager = NewContentManager(result)
 	return result
@@ -69,6 +71,10 @@ func (a *AEM) InstanceManager() *InstanceManager {
 
 func (a *AEM) IMSManager() *IMSManager {
 	return a.imsManager
+}
+
+func (a *AEM) CloudManager() *CloudManager {
+	return a.cloudManager
 }
 
 func (a *AEM) ContentManager() *ContentManager {

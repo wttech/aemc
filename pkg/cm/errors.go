@@ -1,0 +1,106 @@
+package cm
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/samber/lo"
+)
+
+// Exit statuses of Cloud Manager commands, beyond success and a plain error; the CLI maps them to exit codes.
+const (
+	ExitStatusFailed    = "failed"
+	ExitStatusCancelled = "cancelled"
+	ExitStatusTimeout   = "timeout"
+	ExitStatusBusy      = "busy"
+)
+
+// ExitStatusError is an error with a machine-readable status, so a pipeline can tell a failed release from a timeout or a busy pipeline.
+type ExitStatusError interface {
+	error
+	ExitStatus() string
+}
+
+// ExecutionEndedError tells that an execution ended without meeting what was awaited.
+type ExecutionEndedError struct {
+	Execution Execution
+	Cancelled bool
+	Step      *StepState // the step that failed, when known
+	Awaited   ExecutionUntil
+}
+
+func (e *ExecutionEndedError) Error() string {
+	message := fmt.Sprintf("execution '%s' ended with status '%s'", e.Execution.ID, e.Execution.Status)
+	if e.Awaited.Mode != "" && e.Awaited.Mode != UntilFinished {
+		message += fmt.Sprintf(" without reaching '%s'", e.Awaited)
+	}
+	if e.Step != nil {
+		message += fmt.Sprintf("; step '%s' is '%s'", e.Step.Label(), e.Step.Status)
+	}
+	return message
+}
+
+func (e *ExecutionEndedError) ExitStatus() string {
+	return lo.Ternary(e.Cancelled, ExitStatusCancelled, ExitStatusFailed)
+}
+
+// AwaitTimeoutError tells that a wait ran out of time.
+type AwaitTimeoutError struct {
+	What    string
+	Timeout time.Duration
+	Cause   error // the last failure to read the state, when reading failed until the end
+}
+
+func (e *AwaitTimeoutError) Error() string {
+	message := fmt.Sprintf("%s not reached within %s", e.What, e.Timeout)
+	if e.Cause != nil {
+		message += fmt.Sprintf("; last attempt to read the state failed: %s", e.Cause)
+	}
+	return message
+}
+
+func (e *AwaitTimeoutError) Unwrap() error { return e.Cause }
+
+// AwaitInterruptedError tells that a wait was stopped, e.g. by a cancelled CI job; the execution goes on in Cloud Manager.
+type AwaitInterruptedError struct {
+	ExecutionID string
+}
+
+func (e *AwaitInterruptedError) Error() string {
+	return fmt.Sprintf("awaiting execution '%s' interrupted; it keeps running in Cloud Manager, follow it again with 'aem cloudmanager execution await --execution %s'", e.ExecutionID, e.ExecutionID)
+}
+
+func (e *AwaitTimeoutError) ExitStatus() string { return ExitStatusTimeout }
+
+// PipelineBusyError tells that a pipeline already runs an execution, and why it is not followed.
+type PipelineBusyError struct {
+	Pipeline  string
+	Execution *Execution
+	Reason    string
+}
+
+func (e *PipelineBusyError) Error() string {
+	message := fmt.Sprintf("pipeline '%s' is busy", e.Pipeline)
+	if e.Execution != nil {
+		message += fmt.Sprintf(" with execution '%s' (%s)", e.Execution.ID, e.Execution.Status)
+	}
+	if e.Reason != "" {
+		return message + ", not followed as " + e.Reason
+	}
+	return message + "; use '--if-busy attach-own' to follow it when these credentials started it, or '--if-busy attach' in any case"
+}
+
+func (e *PipelineBusyError) ExitStatus() string { return ExitStatusBusy }
+
+// RefMismatchError tells that an execution builds another ref than requested, e.g. when someone changed the pipeline at the same moment.
+type RefMismatchError struct {
+	ExecutionID string
+	Requested   string
+	Built       string
+}
+
+func (e *RefMismatchError) Error() string {
+	return fmt.Sprintf("execution '%s' builds '%s' instead of the requested '%s'; the pipeline was changed at the same time, check it in Cloud Manager", e.ExecutionID, e.Built, e.Requested)
+}
+
+func (e *RefMismatchError) ExitStatus() string { return ExitStatusFailed }

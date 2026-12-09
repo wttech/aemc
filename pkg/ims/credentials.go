@@ -66,14 +66,21 @@ func NewServiceTokenSource(data []byte, client *http.Client) (oauth2.TokenSource
 	}); err != nil {
 		return nil, KindOAuthServerToServer, err
 	}
+	return NewClientCredentialsSource(client, creds.IMSEndpoint, creds.TechnicalAccount.ClientID, creds.TechnicalAccount.ClientSecret, creds.Scopes), KindOAuthServerToServer, nil
+}
+
+// NewClientCredentialsSource is an OAuth Server-to-Server token source (the client credentials grant at IMS).
+// The returned source fetches a new token on every call, so callers cache it.
+func NewClientCredentialsSource(client *http.Client, endpoint, clientID, clientSecret string, scopes []string) oauth2.TokenSource {
 	config := clientcredentials.Config{
-		ClientID:     creds.TechnicalAccount.ClientID,
-		ClientSecret: creds.TechnicalAccount.ClientSecret,
-		TokenURL:     endpointURL(creds.IMSEndpoint, "/ims/token/v3"),
-		Scopes:       creds.Scopes,
+		ClientID:     clientID,
+		ClientSecret: clientSecret,
+		TokenURL:     endpointURL(endpoint, "/ims/token/v3"),
+		Scopes:       scopes,
 		AuthStyle:    oauth2.AuthStyleInParams,
 	}
-	return &clientCredentialsSource{ctx: ctx, config: config}, KindOAuthServerToServer, nil
+	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
+	return &clientCredentialsSource{ctx: ctx, config: config}
 }
 
 // clientCredentialsSource fetches a new token on every call; config.TokenSource would cache it internally,

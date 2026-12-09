@@ -76,6 +76,7 @@ Its seamless integration with Terraform, Pulumi, and Ansible enhances automation
   - [Local vs Remote Instances](#local-vs-remote-instances)
   - [Instance Credentials](#instance-credentials)
   - [AEM as a Cloud Service Hibernation](#aem-as-a-cloud-service-hibernation)
+  - [Cloud Manager](#cloud-manager)
   - [Instance ID Naming Convention](#instance-id-naming-convention)
     - [Example Instance IDs](#example-instance-ids)
     - [Using Instance IDs](#using-instance-ids)
@@ -807,6 +808,81 @@ aem instance dehibernate --await --until author # waits for the author only (abo
 A hibernated environment answers every request with Adobe's hibernation page, so a command on it fails with a message saying how to wake it. With `instance.cloud.dehibernate.auto: true`, AEM Compose wakes the environment itself and repeats the request.
 
 This is experimental: Adobe offers no public API for hibernation, so AEM Compose uses the AEM Developer Console API on the author host, as the AEM Developer Console does. When Adobe moves it, set `instance.cloud.devconsole.path` to the new base path. The environment is found from the Adobe-managed host of an instance, so it is unknown for an instance behind a custom domain.
+
+## Cloud Manager
+
+`aem cloudmanager` (alias `cm`) reads programs, environments and pipelines of [Adobe Cloud Manager](https://developer.adobe.com/experience-cloud/cloud-manager/reference/api/), runs pipelines and awaits their executions, e.g. to deploy from any CI and continue once the release is out.
+
+- **One-click deployment:** one command starts a pipeline on the branch of the CI job and follows it to the end, with exit codes a job can act on and a link to the execution in Cloud Manager.
+- **Safe to retry:** a retried job picks up the execution its first attempt started, and a start is never sent twice, also when its answer was lost ([details](#running-pipelines-from-ci)).
+- **Resilient:** Cloud Manager maintenance, rate limits and outages are waited out; errors that will not pass end the wait at once.
+- **Branch deployments without a mess:** the branch the build takes is checked, and the pipeline is pointed back at its previous branch, never over someone else's change.
+- **Await exactly what you need:** the end of an execution, an approval, a step on an environment or an AMS deploy command, within a time limit.
+- **One binary:** the same command on Linux, macOS and Windows, in GitHub Actions, GitLab CI or locally, instead of scripts around `curl` and `jq`.
+
+For example:
+
+```shell
+aem cm program list
+aem cm pipeline run --pipeline "Dev Deploy" --ref release/1.2 --await
+aem cm execution await --pipeline "Prod Deploy" --current --until step=approval:prod
+aem cm environment await --environment acme-stage
+```
+
+Programs, environments and pipelines are named by name or ID, with `--program`, `--environment` and `--pipeline` or by `default` in the config file (all options: [aem.yml](aem/default/etc/aem.yml)):
+
+```yaml
+cm:
+  credentials:
+    type: oauth
+    client_id: ${AEM_CM_CLIENT_ID:-}
+    client_secret: ${AEM_CM_CLIENT_SECRET:-}
+    org_id: ${AEM_CM_ORG_ID:-}
+  program:
+    default: ${AEM_CM_PROGRAM_DEFAULT:-}
+  pipeline:
+    default: ${AEM_CM_PIPELINE_DEFAULT:-}
+```
+
+- `oauth` is an OAuth Server-to-Server credential of an Adobe Developer Console project with the Cloud Manager API and a product profile granting a Cloud Manager role, such as Deployment Manager to run pipelines. `bearer` takes a ready access token instead (`token` or `file`, with `client_id` and `org_id`), e.g. from `aio login`, acting with your own roles; it is never renewed. As with instance credentials, the `credentials` block stays in the config file and only references environment variables.
+- `--until` says what `--await` and `execution await` wait for: `finished` (the default), `waiting` (any step awaits a decision, such as an approval), `step=<action>[:<environmentType>]` (that step awaits a decision, or has already passed it), `step-finished=<action>[:<environmentType>]`, or `deploy-command=<type>:<instance>` (an AMS deploy command has passed, e.g. `detach:dispatcher1`).
+- Exit codes tell outcomes apart: 0 ok, 1 error, 2 failed, 3 cancelled, 4 timeout, 5 busy. The output field `status` holds the same (`ok`, `error`, `failed`, …), and `url` links the execution in Cloud Manager.
+- Environment variables `AEM_<KEY>` override any key, e.g. `AEM_CM_PIPELINE_DEFAULT` for `cm.pipeline.default`. A variable named after a section, such as `AEM_CM_PIPELINE`, hides every key under it, so it is never used.
+- Statuses are judged by `cm.execution.status.*` and `cm.execution.step.status.*`, so a status Adobe adds is handled by configuration; an unknown one is logged once.
+
+### Running pipelines from CI
+
+`pipeline run` is safe to repeat, so a CI job can simply be retried:
+
+- When the pipeline already runs, `--if-busy fail` (the default) exits with 5. `--if-busy attach-own` follows the running execution only when the same credentials started it (and, with `--ref`, it builds that ref), so a retried job picks up what its first attempt started and never someone else's run. `--if-busy attach` follows any running execution.
+- Starting an execution is never repeated blindly. A start Cloud Manager refuses with 503 (maintenance) or 429 is repeated, honouring `Retry-After`. When the answer to a start is lost, the running execution is read instead and taken as this run's only when these credentials started it at that moment; otherwise the command fails and says to check before running again.
+- While awaiting, outages of the API (network errors, 5xx) are waited out until `--timeout`, while failures that will repeat (e.g. 403, 404, refused credentials) end the wait at once. Ctrl+C or a cancelled job (SIGTERM) ends the wait with the command to follow the execution again; the execution itself goes on.
+- With `--ref` and `--await`, the branch the build step takes is checked against the requested one (exit code 2 when someone changed the pipeline at the same moment). `--ref-restore` points the pipeline back at its previous ref once the build has taken the code, not earlier, as the build reads the ref when it starts; when the start is refused, at once; also when the job is cancelled. A retried job that attaches did not change the ref itself, so it knows the ref to restore only when named: `--ref-restore=main`. The ref is left as it is when someone else changed it meanwhile, or when it cannot be told whether the start happened.
+- `execution await --current --wait-start 10m` waits for an execution a git push triggers, then follows it.
+- Changing the ref and starting are two API calls, so run one deployment per pipeline at a time with the CI's own concurrency control:
+
+```yaml
+# .github/workflows/deploy-dev.yml
+name: Deploy to dev
+on: workflow_dispatch
+concurrency:
+  group: cloudmanager-dev-deploy
+  cancel-in-progress: false # queue deployments; a cancelled job leaves its execution running in Cloud Manager
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150 # longer than the await timeout, so AEM Compose reports the timeout itself
+    env:
+      AEM_CM_CLIENT_ID: ${{ secrets.AEM_CM_CLIENT_ID }}
+      AEM_CM_CLIENT_SECRET: ${{ secrets.AEM_CM_CLIENT_SECRET }}
+      AEM_CM_ORG_ID: ${{ secrets.AEM_CM_ORG_ID }}
+      AEM_CM_PROGRAM_DEFAULT: "12345"
+      AEM_CM_PIPELINE_DEFAULT: Dev Deploy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # installs the tools pinned in mise.toml, AEM Compose among them
+      - run: aem cloudmanager pipeline run --ref "${{ github.ref_name }}" --ref-restore=main --if-busy attach-own --await --timeout 2h
+```
 
 ## Instance ID Naming Convention
 

@@ -60,6 +60,23 @@ func (m *IMSManager) TokenSource(credentials instance.Credentials) (*ims.CachedS
 	return source, nil
 }
 
+// Source returns the shared token source cached under the key, building it on first use.
+// The key must identify the credential without holding its secret (see credentialsKey).
+func (m *IMSManager) Source(key string, refreshable bool, build func(client *http.Client) (oauth2.TokenSource, error)) (*ims.CachedSource, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if source, ok := m.sources[key]; ok {
+		return source, nil
+	}
+	source, err := build(m.httpClient())
+	if err != nil {
+		return nil, err
+	}
+	cached := ims.NewCachedSource(source, refreshable)
+	m.sources[key] = cached
+	return cached, nil
+}
+
 func (m *IMSManager) newSource(credentialsType instance.CredentialsType, data []byte) (*ims.CachedSource, error) {
 	switch credentialsType {
 	case instance.CredentialsBearer:

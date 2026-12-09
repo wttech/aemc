@@ -233,6 +233,23 @@ instance:
         timeout: 10m
         delay: 10s
 
+  # AEM as a Cloud Service environments
+  cloud:
+    # Developer Console API, used to hibernate and wake sandbox environments (experimental, no public API)
+    devconsole:
+      path: "/adobe/experimental/devconsole-expires-20261015/devconsole"
+      timeout: 30s
+    # Awaiting a release (e.g. after waking an environment)
+    release:
+      interval: 15s
+      timeout: 30m
+    # Text of the page AEM shows instead of content while the environment is hibernated
+    hibernation:
+      marker: "hibernated"
+    # Wake a hibernated environment on demand, when a command needs it
+    dehibernate:
+      auto: false
+
 base:
   # Location of library files (AEM SDK ZIP, Quickstart JAR & License, Crypto keys, service packs, additional packages, etc.)
   lib_dir: aem/home/lib
@@ -353,3 +370,75 @@ content:
           - "mix:versionable"
     # Unused namespaces to be skipped, removed from cleaned file
     namespaces_skipped: true
+
+# Adobe IMS, issuing access tokens for AEM as a Cloud Service instance credentials
+ims:
+  http:
+    timeout: 30s
+
+# Adobe Cloud Manager options ('aem cloudmanager', alias 'cm')
+cm:
+  # Credential of an Adobe Developer Console project with the Cloud Manager API
+  # a) 'oauth': OAuth Server-to-Server, with a product profile granting a Cloud Manager role (e.g. Deployment Manager to run pipelines)
+  # b) 'bearer': a ready access token ('token' or 'file', with 'client_id' and 'org_id'), e.g. from 'aio login'; never renewed
+  credentials:
+    type: oauth
+    client_id: ${AEM_CM_CLIENT_ID:-}
+    client_secret: ${AEM_CM_CLIENT_SECRET:-}
+    org_id: ${AEM_CM_ORG_ID:-}
+
+  # Cloud Manager API
+  api:
+    entry_url: "https://cloudmanager.adobe.io/api/tenants"
+    # Namespace of Adobe's link relations
+    rel_prefix: "http://ns.adobe.com/adobecloud/rel/"
+    # Time limit of one request
+    timeout: 1m
+    # Repeating requests that failed in passing (network errors, 5xx, 429); a start is repeated only on 429 and 503
+    retries: 3
+    retry_wait: 2s
+    retry_max_wait: 30s
+    # Log requests and responses, with credentials redacted
+    debug: false
+
+  # Adobe IMS issuing OAuth Server-to-Server tokens
+  ims:
+    endpoint: "ims-na1.adobelogin.com"
+    scopes: ["openid", "AdobeID", "read_organizations", "additional_info.projectedProductContext", "read_pc.dma_aem_ams"]
+
+  # Link to an execution in Cloud Manager's web interface
+  ui:
+    execution_url: "https://experience.adobe.com/#/@{tenant}/cloud-manager/pipelineexecution.html/program/{program}/pipeline/{pipeline}/execution/{execution}"
+
+  # Each of program, environment and pipeline has a 'default': its name or ID, used when a command gets no '--program', '--environment' or '--pipeline'
+  program:
+    default: ${AEM_CM_PROGRAM_DEFAULT:-}
+
+  environment:
+    default: ${AEM_CM_ENVIRONMENT_DEFAULT:-}
+    # Awaiting an environment, e.g. after waking it
+    interval: 30s
+    timeout: 1h
+    status:
+      ready: ["ready"]
+
+  pipeline:
+    default: ${AEM_CM_PIPELINE_DEFAULT:-}
+
+  execution:
+    # How often a running execution is read and how long it is awaited
+    interval: 30s
+    timeout: 2h
+    # When the answer to a start is lost, how much earlier than the start the running execution may be created to be taken as this run's
+    start_skew: 1m
+    # Statuses judging an execution and its steps, so a status Adobe adds is handled by configuration
+    status:
+      terminal: ["FINISHED", "CANCELLED", "ERROR", "FAILED"]
+      success: ["FINISHED"]
+      cancelled: ["CANCELLED", "CANCELLING"]
+    step:
+      status:
+        waiting: ["WAITING"]
+        success: ["FINISHED"]
+        failure: ["ERROR", "FAILED", "CANCELLED", "ROLLED_BACK", "INCOMPLETE"]
+        cancelled: ["CANCELLED"]

@@ -2,12 +2,11 @@ package cm
 
 import (
 	"fmt"
-	"strings"
 )
 
 // Label names a step as '--until' selects it: '<action>[:<environmentType>]'.
 func (s StepState) Label() string {
-	return strings.TrimSuffix(s.Action+":"+s.EnvironmentType, ":")
+	return StepSelector{Action: s.Action, EnvironmentType: s.EnvironmentType}.String()
 }
 
 // One line per item in text output; JSON and YAML carry every field.

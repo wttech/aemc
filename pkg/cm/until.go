@@ -17,9 +17,8 @@ const (
 // ExecutionUntil is what an execution is awaited for, parsed from '--until'.
 type ExecutionUntil struct {
 	Mode string
-	// Action and EnvironmentType select a step, e.g. 'deploy:stage'.
-	Action          string
-	EnvironmentType string
+	// Step selects the step of 'step' and 'step-finished', e.g. 'deploy:stage'.
+	Step StepSelector
 	// CommandType and CommandInstance select an AMS deploy command, e.g. 'detach:dispatcher2'.
 	CommandType     string
 	CommandInstance string
@@ -35,11 +34,11 @@ func ParseExecutionUntil(value string) (ExecutionUntil, error) {
 		}
 		return ExecutionUntil{Mode: mode}, nil
 	case UntilStep, UntilStepFinished:
-		action, environmentType, _ := strings.Cut(selector, ":")
-		if action == "" {
+		step, err := ParseStepSelector(selector)
+		if err != nil {
 			return ExecutionUntil{}, fmt.Errorf("'--until %s=<action>[:<environmentType>]' needs a step action, e.g. 'deploy:stage'", mode)
 		}
-		return ExecutionUntil{Mode: mode, Action: action, EnvironmentType: environmentType}, nil
+		return ExecutionUntil{Mode: mode, Step: step}, nil
 	case UntilDeployCommand:
 		commandType, instance, ok := strings.Cut(selector, ":")
 		if !ok || commandType == "" || instance == "" {
@@ -54,7 +53,7 @@ func ParseExecutionUntil(value string) (ExecutionUntil, error) {
 func (u ExecutionUntil) String() string {
 	switch u.Mode {
 	case UntilStep, UntilStepFinished:
-		return u.Mode + "=" + strings.TrimSuffix(u.Action+":"+u.EnvironmentType, ":")
+		return u.Mode + "=" + u.Step.String()
 	case UntilDeployCommand:
 		return u.Mode + "=" + u.CommandType + ":" + u.CommandInstance
 	default:

@@ -3,7 +3,9 @@ package cm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 )
 
 // ErrBusy tells that a pipeline already runs an execution (412 Precondition Failed on start).
@@ -160,4 +162,46 @@ func (c *Client) Executions(ctx context.Context, pipeline Pipeline) ([]Execution
 		return nil, err
 	}
 	return list.Embedded.Executions, nil
+}
+
+// StepMetrics reads the quality-gate metrics of a step.
+func (c *Client) StepMetrics(ctx context.Context, step StepState) (*StepMetrics, error) {
+	href, err := c.Follow(step.Links, "pipeline/metrics", nil)
+	if err != nil {
+		return nil, err
+	}
+	metrics := new(StepMetrics)
+	if err := c.Get(ctx, href, metrics); err != nil {
+		return nil, err
+	}
+	return metrics, nil
+}
+
+// StepLogURL is the signed, short-lived address of a step log; file names another log of the step, e.g. 'sonarLogFile'.
+// The address is outside the Cloud Manager API, so it is read without the credentials.
+func (c *Client) StepLogURL(ctx context.Context, step StepState, file string) (string, error) {
+	href, err := c.Follow(step.Links, "pipeline/logs", nil)
+	if err != nil {
+		return "", err
+	}
+	if file != "" {
+		href += "?file=" + url.QueryEscape(file)
+	}
+	var log stepLog
+	if err := c.Get(ctx, href, &log); err != nil {
+		return "", err
+	}
+	if log.Redirect == "" {
+		return "", fmt.Errorf("Cloud Manager API gave no address of the log of step '%s'", step.Label())
+	}
+	return log.Redirect, nil
+}
+
+// putStep sends a decision to a step through one of its links, 'pipeline/advance' or 'pipeline/cancel'.
+func (c *Client) putStep(ctx context.Context, step StepState, rel string, body any) error {
+	href, err := c.Follow(step.Links, rel, nil)
+	if err != nil {
+		return fmt.Errorf("step '%s' (%s) offers no '%s': %w", step.Label(), step.Status, rel, err)
+	}
+	return c.Put(ctx, href, body, nil)
 }

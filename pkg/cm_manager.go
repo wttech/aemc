@@ -274,13 +274,23 @@ func (m *CloudManager) EnvironmentSettings() cm.EnvironmentSettings {
 
 // RunPipeline starts a pipeline, or attaches to its running execution, as the identity of the configured credentials.
 func (m *CloudManager) RunPipeline(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, opts cm.RunOptions) (cm.PipelineRun, error) {
-	runner := cm.Runner{Client: client, Identity: m.Identity(), StartSkew: m.ExecutionSettings().StartSkew}
+	runner := cm.Runner{Client: client, Identity: m.Identity(), Settings: m.ExecutionSettings()}
 	return runner.Run(ctx, pipeline, opts)
 }
 
 // AwaitExecution polls an execution with the configured settings.
 func (m *CloudManager) AwaitExecution(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, execution cm.Execution, opts cm.AwaitOptions) (*cm.Execution, error) {
 	return cm.AwaitExecution(ctx, client, pipeline, execution, m.ExecutionSettings(), opts)
+}
+
+// Decide tells a step of an execution to go on or to stop, judging its steps by the configured statuses.
+func (m *CloudManager) Decide(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, execution cm.Execution, opts cm.DecideOptions) (cm.StepDecided, error) {
+	return cm.Decide(ctx, client, m.ExecutionSettings().Status, pipeline, execution, opts)
+}
+
+// NewAutoAdvancer advances the selected waiting steps while an execution is awaited, judging them by the configured statuses.
+func (m *CloudManager) NewAutoAdvancer(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, steps []cm.StepSelector, overrideMetrics bool, until cm.ExecutionUntil) (*cm.AutoAdvancer, error) {
+	return cm.NewAutoAdvancer(ctx, client, m.ExecutionSettings().Status, pipeline, steps, overrideMetrics, until)
 }
 
 // AwaitStart polls a pipeline until it runs an execution.

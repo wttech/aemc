@@ -168,7 +168,7 @@ func (s Statuses) evaluate(execution Execution, until ExecutionUntil) (bool, err
 			return true, nil
 		}
 	case UntilStep, UntilStepFinished:
-		step, err := selectStep(execution, until.Action, until.EnvironmentType)
+		step, err := selectStep(execution, until.Step)
 		if err != nil {
 			return false, err
 		}
@@ -217,10 +217,8 @@ func (s Statuses) endedError(execution Execution, step *StepState, until Executi
 }
 
 // selectStep finds the step of an action, optionally on an environment type; nil when the execution has no such step yet.
-func selectStep(execution Execution, action, environmentType string) (*StepState, error) {
-	matching := lo.Filter(execution.Steps(), func(step StepState, _ int) bool {
-		return step.Action == action && (environmentType == "" || step.EnvironmentType == environmentType)
-	})
+func selectStep(execution Execution, selector StepSelector) (*StepState, error) {
+	matching := lo.Filter(execution.Steps(), func(step StepState, _ int) bool { return selector.Matches(step) })
 	switch len(matching) {
 	case 0:
 		return nil, nil
@@ -228,7 +226,7 @@ func selectStep(execution Execution, action, environmentType string) (*StepState
 		return &matching[0], nil
 	default:
 		types := lo.Uniq(lo.Map(matching, func(step StepState, _ int) string { return step.EnvironmentType }))
-		return nil, fmt.Errorf("step '%s' is ambiguous in execution '%s'; add an environment type, one of: %s", action, execution.ID, strings.Join(types, ", "))
+		return nil, fmt.Errorf("step '%s' is ambiguous in execution '%s'; add an environment type, one of: %s", selector, execution.ID, strings.Join(types, ", "))
 	}
 }
 

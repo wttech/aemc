@@ -811,7 +811,16 @@ This is experimental: Adobe offers no public API for hibernation, so AEM Compose
 
 ## Cloud Manager
 
-`aem cloudmanager` (alias `cm`) reads programs, environments and pipelines of [Adobe Cloud Manager](https://developer.adobe.com/experience-cloud/cloud-manager/reference/api/), runs pipelines and awaits their executions, e.g. to deploy from any CI and continue once the release is out:
+`aem cloudmanager` (alias `cm`) reads programs, environments and pipelines of [Adobe Cloud Manager](https://developer.adobe.com/experience-cloud/cloud-manager/reference/api/), runs pipelines and awaits their executions, e.g. to deploy from any CI and continue once the release is out.
+
+- **One-click deployment:** one command starts a pipeline on the branch of the CI job and follows it to the end, with exit codes a job can act on and a link to the execution in Cloud Manager.
+- **Safe to retry:** a retried job picks up the execution its first attempt started, and a start is never sent twice, also when its answer was lost ([details](#running-pipelines-from-ci)).
+- **Resilient:** Cloud Manager maintenance, rate limits and outages are waited out; errors that will not pass end the wait at once.
+- **Branch deployments without a mess:** the branch the build takes is checked, and the pipeline is pointed back at its previous branch, never over someone else's change.
+- **Await exactly what you need:** the end of an execution, an approval, a step on an environment or an AMS deploy command, within a time limit.
+- **One binary:** the same command on Linux, macOS and Windows, in GitHub Actions, GitLab CI or locally, instead of scripts around `curl` and `jq`.
+
+For example:
 
 ```shell
 aem cm program list

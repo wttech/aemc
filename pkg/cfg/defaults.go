@@ -46,8 +46,7 @@ func (c *Config) setDefaults() {
 
 	v.SetDefault("vendor.oak_run.download_url", "https://repo1.maven.org/maven2/org/apache/jackrabbit/oak-run/1.72.0/oak-run-1.72.0.jar")
 	v.SetDefault("vendor.oak_run.store_path", "crx-quickstart/repository/segmentstore")
-
-	v.SetDefault("vendor.vault.download_url", "https://repo1.maven.org/maven2/org/apache/jackrabbit/vault/vault-cli/3.8.2/vault-cli-3.8.2-bin.tar.gz")
+	v.SetDefault("vendor.oak_run.jar_file", "")
 
 	v.SetDefault("ims.http.timeout", time.Second*30)
 
@@ -96,10 +95,7 @@ func (c *Config) setDefaults() {
 	v.SetDefault("instance.check.warmup", time.Second*1)
 	v.SetDefault("instance.check.interval", time.Second*6)
 	v.SetDefault("instance.check.done_threshold", 4)
-	v.SetDefault("instance.check.installer.state", true)
-	v.SetDefault("instance.check.installer.pause", true)
 
-	v.SetDefault("instance.check.await_strict", true)
 	v.SetDefault("instance.check.await_started.timeout", time.Minute*30)
 	v.SetDefault("instance.check.await_stopped.timeout", time.Minute*10)
 
@@ -184,10 +180,10 @@ func (c *Config) setDefaults() {
 	v.SetDefault("instance.crypto.key_bundle_symbolic_name", "com.adobe.granite.crypto.file")
 	v.SetDefault("instance.replication.bundle_symbolic_name", "com.day.cq.cq-replication")
 
-	v.SetDefault("instance.workflow.lib_root", "/libs/settings/workflow/launcher")
-	v.SetDefault("instance.workflow.config_root", "/conf/global/settings/workflow/launcher")
-	v.SetDefault("instance.workflow.toggle_retry_delay", time.Second*10)
-	v.SetDefault("instance.workflow.toggle_retry_timeout", time.Minute*5)
+	v.SetDefault("instance.workflow.launcher.lib_root", "/libs/settings/workflow/launcher")
+	v.SetDefault("instance.workflow.launcher.config_root", "/conf/global/settings/workflow/launcher")
+	v.SetDefault("instance.workflow.launcher.toggle_retry.delay", time.Second*10)
+	v.SetDefault("instance.workflow.launcher.toggle_retry.timeout", time.Minute*10)
 
 	v.SetDefault("content.clean.files_deleted", []any{
 		map[string]any{

@@ -346,9 +346,17 @@ instance:
     timeout: 10m
     debug: false
     disable_warn: true
+    # Skip verifying TLS certificates of instances accessed with basic credentials (e.g. self-signed ones)
+    ignore_ssl_errors: true
+
+  # In-memory caching of instance values that are constant while it is running (system properties, AEM version, run modes)
+  cache:
+    enabled: true
 
   # State checking
   check:
+    # Skip awaiting instances to be started or stopped
+    skip: false
     # Time to wait before first state checking (to avoid false-positives)
     warmup: 1s
     # Time to wait for next state checking
@@ -363,12 +371,15 @@ instance:
       timeout: 10m
     # Max time in which socket connection to instance should be established
     reachable:
+      skip: false
       timeout: 3s
     # Bundle state tracking
     bundle_stable:
+      skip: false
       symbolic_names_ignored: []
     # OSGi events tracking
     event_stable:
+      skip: false
       # Topics indicating that instance is not stable
       topics_unstable:
         - "org/osgi/framework/ServiceEvent/*"
@@ -393,18 +404,37 @@ instance:
           "satisfied": []
     # Sling Installer tracking
     installer:
+      skip: false
       # JMX state checking
       state: true
       # Pause Installation nodes checking
       pause: true
+    # Specific endpoints / paths (like login page)
+    path_ready:
+      timeout: 10s
+    login_page:
+      skip: false
+      path: "/libs/granite/core/content/login.html"
+      status_code: 200
+      contained_text: QUICKSTART_HOMEPAGE
+    # Health probe of AEM as a Cloud Service instances (instead of the login page, not served by publish)
+    cloud_health:
+      skip: false
+      path: "/system/probes/health"
+      status_code: 200
+      contained_text: '"ok":true'
 
   # Managed locally (set up automatically)
   local:
     # Wait only for those instances whose state has been changed internally (unaware of external changes)
     await_strict: true
-
     # Current runtime dir (Sling launchpad, JCR repository)
     unpack_dir: "aem/home/var/instance"
+    # Files copied to the runtime dir on its first boot and whenever they change:
+    # subdir 'common' to every instance, a subdir named after an instance (e.g. 'author') to that instance only
+    override_dir: "aem/default/var/instance"
+    # Instances are started and stopped by an OS service (e.g. systemd), so only their availability is awaited
+    service_mode: false
     # Archived runtime dirs (AEM instance backups)
     backup:
       # Directory holding backup files '*.aemb.tar.zst'
@@ -438,8 +468,11 @@ instance:
 
   # CRX Package Manager
   package:
+    # Stream package files while uploading instead of buffering them in memory
+    upload_optimized: true
     # Force re-uploading/installing of snapshot AEM packages (just built / unreleased)
     snapshot_patterns: [ "**/*-SNAPSHOT.zip" ]
+    snapshot_ignored: false
     # Use checksums to avoid re-deployments when snapshot AEM packages are unchanged
     snapshot_deploy_skipping: true
     # Disable following workflow launchers for a package deployment time only
@@ -459,18 +492,41 @@ instance:
     install_dependency_handling: required
     # Controls how 'rep:policy' nodes are handled during import
     install_ac_handling: ''
+    # Determines whether a copy of the package is created during installation (saves disk space but prevents uninstallation)
+    install_extract_only: snapshot
+
+  # 'SSL By Default'
+  ssl:
+    setup_timeout: 30s
 
   # OSGi Framework
   osgi:
+    shutdown_delay: 3s
+
     bundle:
       install:
         start: true
         start_level: 20
         refresh_packages: true
 
+      # Force re-uploading/installing of snapshot OSGi bundles (just built / unreleased)
+      snapshot_patterns: [ "**/*-SNAPSHOT.jar" ]
+      snapshot_ignored: false
+      # Use checksums to avoid re-installations when snapshot OSGi bundles are unchanged
+      snapshot_install_skipping: true
+
+  # OAK Repository
+  oak:
+    index:
+      await_not_reindexed_timeout: 60m
+
   # Crypto Support
   crypto:
     key_bundle_symbolic_name: com.adobe.granite.crypto.file
+
+  # Replication
+  replication:
+    bundle_symbolic_name: com.day.cq.cq-replication
 
   # Workflow Manager
   workflow:
@@ -481,37 +537,33 @@ instance:
         timeout: 10m
         delay: 10s
 
-java:
-  # Require following versions before e.g running AEM instances
-  version_constraints: [">= 1.8, < 1.9", ">= 11, < 12", ">= 17, < 18", ">= 21, < 22", ">= 25, < 26"]
-
-  # Pre-installed local JDK dir
-  # a) keep it empty to download open source Java automatically for current OS and architecture
-  # b) set it to absolute path or to env var '${JAVA_HOME}' to indicate where closed source Java like Oracle is installed
-  home_dir: ""
-
-  # Auto-installed JDK options
-  download:
-    # Source URL, may use built-in variables like '${AEM_OS}'
-    url: "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_${AEM_ARCH}_${AEM_OS}_hotspot_21.0.13_9.${AEM_ARCHIVE_EXT}"
-    # Map values of built-in variables in source URL to be compatible with Adoptium Java
-    replacements:
-      # Variable 'AEM_OS' (GOOS)
-      "darwin": "mac"
-      # Variable 'AEM_ARCH' (GOARCH)
-      "x86_64": "x64"
-      "amd64": "x64"
-      "386": "x86-32"
-      # enforce non-ARM Java as some AEM features are not working on ARM (e.g Scene7)
-      "arm64": "x64"
-      "aarch64": "x64"
+  # AEM as a Cloud Service environments
+  cloud:
+    # Developer Console API, used to hibernate and wake sandbox environments (experimental, no public API)
+    devconsole:
+      path: "/adobe/experimental/devconsole-expires-20261015/devconsole"
+      timeout: 30s
+    # Awaiting a release (e.g. after waking an environment)
+    release:
+      interval: 15s
+      timeout: 30m
+    # Text of the page AEM shows instead of content while the environment is hibernated
+    hibernation:
+      marker: "hibernated"
+    # Wake a hibernated environment on demand, when a command needs it
+    dehibernate:
+      auto: false
 
 base:
+  # Location of library files (AEM SDK ZIP, Quickstart JAR & License, Crypto keys, service packs, additional packages, etc.)
+  lib_dir: aem/home/lib
   # Location of temporary files (downloaded AEM packages, etc)
   tmp_dir: aem/home/tmp
   # Location of supportive tools (downloaded Java, OakRun, unpacked AEM SDK), deleted by 'aem vendor clean'
   # A subdirectory of 'aem/home/opt', so the binaries downloaded there by the wrapper scripts are kept
   tool_dir: aem/home/opt/vendor
+  # Location of files kept per instance (deployment checksums of remote instances, reports of package installations)
+  cache_dir: aem/home/var/cache
 
 log:
   level: info
@@ -524,6 +576,10 @@ input:
 
 output:
   format: text
+  # Text output of a command: 'ALL' (result and data), 'NONE' (result only), 'ONLY' (data only) or the name of a single data value
+  value: ALL
+  # JMESPath query filtering the output (only JSON and YML formats)
+  query: ""
   log:
     # File path of logs written especially when output format is different than 'text'
     file: aem/home/var/log/aem.log
@@ -537,6 +593,11 @@ vendor:
     dist_file: 'aem/home/lib/{aem-sdk,cq-quickstart}-*.{zip,jar}'
     # AEM License properties file
     license_file: "aem/home/lib/license.properties"
+
+  # AEM SDK source files
+  sdk:
+    # Controls which distribution of dispatcher is unpacked (auto|unix|windows)
+    os: auto
 
   # JDK used to: run AEM instances, build OSGi bundles, assemble AEM packages
   java:
@@ -569,14 +630,12 @@ vendor:
     download_url: "https://repo1.maven.org/maven2/org/apache/jackrabbit/oak-run/1.72.0/oak-run-1.72.0.jar"
     store_path: "crx-quickstart/repository/segmentstore"
 
-# Source files
-quickstart:
-  # AEM SDK ZIP or JAR
-  dist_file: "aem/home/lib/{aem-sdk,cq-quickstart}-*.{zip,jar}"
-  # AEM License properties file
-  license_file: "aem/home/lib/license.properties"
+    # Pre-installed local JAR file
+    # a) keep it empty to download it automatically
+    # b) set it to an absolute path to skip downloading
+    jar_file: ""
 
-# Content clean options
+# Content-related options
 content:
   clean:
     # File patterns to be deleted
@@ -621,6 +680,78 @@ content:
           - "mix:versionable"
     # Unused namespaces to be skipped, removed from cleaned file
     namespaces_skipped: true
+
+# Adobe IMS, issuing access tokens for AEM as a Cloud Service instance credentials
+ims:
+  http:
+    timeout: 30s
+
+# Adobe Cloud Manager options ('aem cloudmanager', alias 'cm')
+cm:
+  # Credential of an Adobe Developer Console project with the Cloud Manager API
+  # a) 'oauth': OAuth Server-to-Server, with a product profile granting a Cloud Manager role (e.g. Deployment Manager to run pipelines)
+  # b) 'bearer': a ready access token ('token' or 'file', with 'client_id' and 'org_id'), e.g. from 'aio login'; never renewed
+  credentials:
+    type: oauth
+    client_id: ${AEM_CM_CLIENT_ID:-}
+    client_secret: ${AEM_CM_CLIENT_SECRET:-}
+    org_id: ${AEM_CM_ORG_ID:-}
+
+  # Cloud Manager API
+  api:
+    entry_url: "https://cloudmanager.adobe.io/api/tenants"
+    # Namespace of Adobe's link relations
+    rel_prefix: "http://ns.adobe.com/adobecloud/rel/"
+    # Time limit of one request
+    timeout: 1m
+    # Repeating requests that failed in passing (network errors, 5xx, 429); a start is repeated only on 429 and 503
+    retries: 3
+    retry_wait: 2s
+    retry_max_wait: 30s
+    # Log requests and responses, with credentials redacted
+    debug: false
+
+  # Adobe IMS issuing OAuth Server-to-Server tokens
+  ims:
+    endpoint: "ims-na1.adobelogin.com"
+    scopes: ["openid", "AdobeID", "read_organizations", "additional_info.projectedProductContext", "read_pc.dma_aem_ams"]
+
+  # Link to an execution in Cloud Manager's web interface
+  ui:
+    execution_url: "https://experience.adobe.com/#/@{tenant}/cloud-manager/pipelineexecution.html/program/{program}/pipeline/{pipeline}/execution/{execution}"
+
+  # Each of program, environment and pipeline has a 'default': its name or ID, used when a command gets no '--program', '--environment' or '--pipeline'
+  program:
+    default: ${AEM_CM_PROGRAM_DEFAULT:-}
+
+  environment:
+    default: ${AEM_CM_ENVIRONMENT_DEFAULT:-}
+    # Awaiting an environment, e.g. after waking it
+    interval: 30s
+    timeout: 1h
+    status:
+      ready: ["ready"]
+
+  pipeline:
+    default: ${AEM_CM_PIPELINE_DEFAULT:-}
+
+  execution:
+    # How often a running execution is read and how long it is awaited
+    interval: 30s
+    timeout: 2h
+    # When the answer to a start is lost, how much earlier than the start the running execution may be created to be taken as this run's
+    start_skew: 1m
+    # Statuses judging an execution and its steps, so a status Adobe adds is handled by configuration
+    status:
+      terminal: ["FINISHED", "CANCELLED", "ERROR", "FAILED"]
+      success: ["FINISHED"]
+      cancelled: ["CANCELLED", "CANCELLING"]
+    step:
+      status:
+        waiting: ["WAITING"]
+        success: ["FINISHED"]
+        failure: ["ERROR", "FAILED", "CANCELLED", "ROLLED_BACK", "INCOMPLETE"]
+        cancelled: ["CANCELLED"]
 ```
 
 ## Variables in config file

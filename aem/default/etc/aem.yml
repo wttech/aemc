@@ -59,6 +59,8 @@ instance:
     timeout: 10m
     debug: false
     disable_warn: true
+    # Skip verifying TLS certificates of instances accessed with basic credentials (e.g. self-signed ones)
+    ignore_ssl_errors: true
 
   # In-memory caching of instance values that are constant while it is running (system properties, AEM version, run modes)
   cache:
@@ -66,14 +68,14 @@ instance:
 
   # State checking
   check:
+    # Skip awaiting instances to be started or stopped
+    skip: false
     # Time to wait before first state checking (to avoid false-positives)
     warmup: 1s
     # Time to wait for next state checking
     interval: 6s
     # Number of successful check attempts that indicates end of checking
     done_threshold: 4
-    # Wait only for those instances whose state has been changed internally (unaware of external changes)
-    await_strict: true
     # Max time to wait for the instance to be healthy after executing the start script or e.g deploying a package
     await_started:
       timeout: 30m
@@ -128,11 +130,24 @@ instance:
       path: "/libs/granite/core/content/login.html"
       status_code: 200
       contained_text: QUICKSTART_HOMEPAGE
+    # Health probe of AEM as a Cloud Service instances (instead of the login page, not served by publish)
+    cloud_health:
+      skip: false
+      path: "/system/probes/health"
+      status_code: 200
+      contained_text: '"ok":true'
 
   # Managed locally (set up automatically)
   local:
+    # Wait only for those instances whose state has been changed internally (unaware of external changes)
+    await_strict: true
     # Current runtime dir (Sling launchpad, JCR repository)
     unpack_dir: "aem/home/var/instance"
+    # Files copied to the runtime dir on its first boot and whenever they change:
+    # subdir 'common' to every instance, a subdir named after an instance (e.g. 'author') to that instance only
+    override_dir: "aem/default/var/instance"
+    # Instances are started and stopped by an OS service (e.g. systemd), so only their availability is awaited
+    service_mode: false
     # Archived runtime dirs (AEM instance backups)
     backup:
       # Directory holding backup files '*.aemb.tar.zst'
@@ -166,6 +181,8 @@ instance:
 
   # CRX Package Manager
   package:
+    # Stream package files while uploading instead of buffering them in memory
+    upload_optimized: true
     # Force re-uploading/installing of snapshot AEM packages (just built / unreleased)
     snapshot_patterns: [ "**/*-SNAPSHOT.zip" ]
     snapshot_ignored: false
@@ -258,6 +275,13 @@ base:
   # Location of supportive tools (downloaded Java, OakRun, unpacked AEM SDK), deleted by 'aem vendor clean'
   # A subdirectory of 'aem/home/opt', so the binaries downloaded there by the wrapper scripts are kept
   tool_dir: aem/home/opt/vendor
+  # Location of files kept per instance (deployment checksums of remote instances, reports of package installations)
+  cache_dir: aem/home/var/cache
+
+log:
+  level: info
+  timestamp_format: "2006-01-02 15:04:05"
+  full_timestamp: true
 
 input:
   format: yml
@@ -265,6 +289,10 @@ input:
 
 output:
   format: text
+  # Text output of a command: 'ALL' (result and data), 'NONE' (result only), 'ONLY' (data only) or the name of a single data value
+  value: ALL
+  # JMESPath query filtering the output (only JSON and YML formats)
+  query: ""
   log:
     # File path of logs written especially when output format is different than 'text'
     file: aem/home/var/log/aem.log

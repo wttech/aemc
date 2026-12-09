@@ -1,6 +1,7 @@
 package cloudmanager
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -43,4 +44,11 @@ func TestTransient(t *testing.T) {
 	assert.True(t, Transient(&url.Error{Err: &oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusBadGateway}}}))
 	assert.False(t, Transient(&url.Error{Err: &oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusUnauthorized}}}), "wrong credentials do not pass")
 	assert.False(t, Transient(errors.New("environment 'x' not found")))
+}
+
+func TestClientSendsCredentialsOnlyToAPI(t *testing.T) {
+	t.Parallel()
+	client := New(Options{EntryURL: "https://cloudmanager.example/api/tenants", Transport: http.DefaultTransport})
+	err := client.Get(context.Background(), "https://elsewhere.example/api/x", nil)
+	assert.ErrorContains(t, err, "refusing to send the credentials there")
 }

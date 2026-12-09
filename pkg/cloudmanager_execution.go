@@ -157,6 +157,7 @@ func (u ExecutionUntil) String() string {
 type executionStatuses struct {
 	terminal, success, cancelled          []string
 	stepWaiting, stepSuccess, stepFailure []string
+	stepCancelled                         []string
 	known                                 []string
 }
 
@@ -169,6 +170,8 @@ func (cm *CloudManager) statuses() executionStatuses {
 		stepWaiting: cv.GetStringSlice("cloudmanager.step.status.waiting"),
 		stepSuccess: cv.GetStringSlice("cloudmanager.step.status.success"),
 		stepFailure: cv.GetStringSlice("cloudmanager.step.status.failure"),
+
+		stepCancelled: cv.GetStringSlice("cloudmanager.step.status.cancelled"),
 	}
 	s.known = append(append([]string{"NOT_STARTED", "RUNNING", "CANCELLING", "ROLLING_BACK"}, s.terminal...), s.stepWaiting...)
 	return s
@@ -216,13 +219,15 @@ func (cm *CloudManager) AwaitExecution(ctx context.Context, client *cloudmanager
 		if err := pause(ctx, min(interval, time.Until(deadline))); err != nil {
 			return current, &AwaitInterruptedError{ExecutionID: current.ID}
 		}
-		refreshed, err := client.Execution(ctx, pipeline, current.ID)
+		readCtx, cancel := cm.readContext(ctx, deadline)
+		refreshed, err := client.Execution(readCtx, pipeline, current.ID)
+		cancel()
 		switch {
 		case err == nil:
 			current, readErr = refreshed, nil
 		case ctx.Err() != nil:
 			return current, &AwaitInterruptedError{ExecutionID: current.ID}
-		case cloudmanager.Permanent(err):
+		case !cloudmanager.Transient(err):
 			return current, fmt.Errorf("cannot read execution '%s': %w", current.ID, err)
 		default:
 			log.Warnf("execution '%s' > cannot read it, trying again: %s", current.ID, err)
@@ -250,7 +255,9 @@ func (cm *CloudManager) AwaitStart(ctx context.Context, client *cloudmanager.Cli
 	log.Infof("pipeline '%s' > awaiting an execution to start", pipeline.Name)
 	var readErr error
 	for {
-		current, err := client.CurrentExecution(ctx, pipeline)
+		readCtx, cancel := cm.readContext(ctx, deadline)
+		current, err := client.CurrentExecution(readCtx, pipeline)
+		cancel()
 		switch {
 		case err == nil && current != nil:
 			log.Infof("pipeline '%s' > execution '%s' started (trigger %s)", pipeline.Name, current.ID, current.Trigger)
@@ -259,7 +266,7 @@ func (cm *CloudManager) AwaitStart(ctx context.Context, client *cloudmanager.Cli
 			readErr = nil
 		case ctx.Err() != nil:
 			return nil, fmt.Errorf("awaiting pipeline '%s' to start interrupted", pipeline.Name)
-		case cloudmanager.Permanent(err):
+		case !cloudmanager.Transient(err):
 			return nil, err
 		default:
 			log.Warnf("pipeline '%s' > cannot read its execution, trying again: %s", pipeline.Name, err)
@@ -272,6 +279,15 @@ func (cm *CloudManager) AwaitStart(ctx context.Context, client *cloudmanager.Cli
 			return nil, fmt.Errorf("awaiting pipeline '%s' to start interrupted", pipeline.Name)
 		}
 	}
+}
+
+// readContext bounds a read during a wait by the wait's deadline, so retries of the read do not stretch the wait;
+// a read near the deadline still gets the time of one request.
+func (cm *CloudManager) readContext(ctx context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
+	if least := time.Now().Add(cm.aem.config.Values().GetDuration("cloudmanager.api.timeout")); least.After(deadline) {
+		deadline = least
+	}
+	return context.WithDeadline(ctx, deadline)
 }
 
 // pause waits for the duration, or less when ctx is done.
@@ -306,9 +322,10 @@ func (s executionStatuses) evaluate(execution cloudmanager.Execution, until Exec
 		}
 		if step != nil {
 			if lo.Contains(s.stepFailure, step.Status) {
-				return false, &ExecutionEndedError{Execution: execution, Cancelled: lo.Contains(s.cancelled, execution.Status), Step: step, Awaited: until}
+				return false, s.endedError(execution, step, until)
 			}
-			if until.Mode == UntilStep && lo.Contains(s.stepWaiting, step.Status) {
+			if until.Mode == UntilStep && (lo.Contains(s.stepWaiting, step.Status) || lo.Contains(s.stepSuccess, step.Status)) {
+				// a step that finished has passed what was awaited, e.g. an approval given before a retried job looks
 				return true, nil
 			}
 			if until.Mode == UntilStepFinished && lo.Contains(s.stepSuccess, step.Status) {
@@ -319,7 +336,7 @@ func (s executionStatuses) evaluate(execution cloudmanager.Execution, until Exec
 		if passed, step := deployCommandPassed(execution, until, s.stepSuccess); passed {
 			return true, nil
 		} else if step != nil && lo.Contains(s.stepFailure, step.Status) {
-			return false, &ExecutionEndedError{Execution: execution, Cancelled: lo.Contains(s.cancelled, execution.Status), Step: step, Awaited: until}
+			return false, s.endedError(execution, step, until)
 		}
 	}
 	if ended {
@@ -337,7 +354,14 @@ func (s executionStatuses) ended(execution cloudmanager.Execution, met bool, unt
 	if failed.Status != "" {
 		step = &failed
 	}
-	return false, &ExecutionEndedError{Execution: execution, Cancelled: lo.Contains(s.cancelled, execution.Status), Step: step, Awaited: until}
+	return false, s.endedError(execution, step, until)
+}
+
+// endedError tells that the execution ended, or a step failed, without what was awaited; cancelled when the execution
+// or the step was, whichever the read caught first.
+func (s executionStatuses) endedError(execution cloudmanager.Execution, step *cloudmanager.StepState, until ExecutionUntil) *ExecutionEndedError {
+	cancelled := lo.Contains(s.cancelled, execution.Status) || (step != nil && lo.Contains(s.stepCancelled, step.Status))
+	return &ExecutionEndedError{Execution: execution, Cancelled: cancelled, Step: step, Awaited: until}
 }
 
 // selectStep finds the step of an action, optionally on an environment type; nil when the execution has no such step yet.
@@ -402,7 +426,9 @@ func (cm *CloudManager) AwaitEnvironment(ctx context.Context, programRef, ref st
 	var environment *cloudmanager.Environment
 	var readErr error
 	for {
-		_, read, err := cm.FindEnvironment(programRef, ref)
+		readCtx, cancel := cm.readContext(ctx, deadline)
+		_, read, err := cm.FindEnvironment(readCtx, programRef, ref)
+		cancel()
 		switch {
 		case err == nil:
 			environment, readErr, name = read, nil, read.Name
@@ -414,6 +440,8 @@ func (cm *CloudManager) AwaitEnvironment(ctx context.Context, programRef, ref st
 				log.Infof("environment '%s' > awaiting %s, now %s", name, strings.Join(ready, " or "), environment.Status)
 				reported = environment.Status
 			}
+		case ctx.Err() != nil:
+			return environment, fmt.Errorf("awaiting environment '%s' interrupted", name)
 		case !cloudmanager.Transient(err):
 			return environment, err
 		default:

@@ -843,7 +843,7 @@ cloudmanager:
 ```
 
 - `oauth` is an OAuth Server-to-Server credential of an Adobe Developer Console project with the Cloud Manager API and a product profile granting a Cloud Manager role, such as Deployment Manager to run pipelines. `bearer` takes a ready access token instead (`token` or `file`, with `client_id` and `org_id`), e.g. from `aio login`, acting with your own roles; it is never renewed. As with instance credentials, the `credentials` block stays in the config file and only references environment variables.
-- `--until` says what `--await` and `execution await` wait for: `finished` (the default), `waiting` (any step awaits a decision, such as an approval), `step=<action>[:<environmentType>]` (that step awaits a decision), `step-finished=<action>[:<environmentType>]`, or `deploy-command=<type>:<instance>` (an AMS deploy command has passed, e.g. `detach:dispatcher1`).
+- `--until` says what `--await` and `execution await` wait for: `finished` (the default), `waiting` (any step awaits a decision, such as an approval), `step=<action>[:<environmentType>]` (that step awaits a decision, or has already passed it), `step-finished=<action>[:<environmentType>]`, or `deploy-command=<type>:<instance>` (an AMS deploy command has passed, e.g. `detach:dispatcher1`).
 - Exit codes tell outcomes apart: 0 ok, 1 error, 2 failed, 3 cancelled, 4 timeout, 5 busy. The output field `status` holds the same (`ok`, `error`, `failed`, …), and `url` links the execution in Cloud Manager.
 - Statuses are judged by `cloudmanager.execution.status.*` and `cloudmanager.step.status.*`, so a status Adobe adds is handled by configuration; an unknown one is logged once.
 
@@ -853,8 +853,8 @@ cloudmanager:
 
 - When the pipeline already runs, `--if-busy fail` (the default) exits with 5. `--if-busy attach-own` follows the running execution only when the same credentials started it (and, with `--ref`, it builds that ref), so a retried job picks up what its first attempt started and never someone else's run. `--if-busy attach` follows any running execution.
 - Starting an execution is never repeated blindly. A start Cloud Manager refuses with 503 (maintenance) or 429 is repeated, honouring `Retry-After`. When the answer to a start is lost, the running execution is read instead and taken as this run's only when these credentials started it at that moment; otherwise the command fails and says to check before running again.
-- While awaiting, outages of the API (network errors, 5xx) are waited out until `--timeout`, while answers that will repeat (e.g. 403, 404) end the wait at once. Ctrl+C or a cancelled job (SIGTERM) ends the wait with the command to follow the execution again; the execution itself goes on.
-- With `--ref` and `--await`, the branch the build step takes is checked against the requested one (exit code 2 when someone changed the pipeline at the same moment). `--ref-restore` points the pipeline back at its previous ref once the build has taken the code, not earlier, as the build reads the ref when it starts; when the start is refused, at once. The ref is left as it is when someone else changed it meanwhile, or when it cannot be told whether the start happened.
+- While awaiting, outages of the API (network errors, 5xx) are waited out until `--timeout`, while failures that will repeat (e.g. 403, 404, refused credentials) end the wait at once. Ctrl+C or a cancelled job (SIGTERM) ends the wait with the command to follow the execution again; the execution itself goes on.
+- With `--ref` and `--await`, the branch the build step takes is checked against the requested one (exit code 2 when someone changed the pipeline at the same moment). `--ref-restore` points the pipeline back at its previous ref once the build has taken the code, not earlier, as the build reads the ref when it starts; when the start is refused, at once; also when the job is cancelled. A retried job that attaches did not change the ref itself, so it knows the ref to restore only when named: `--ref-restore=main`. The ref is left as it is when someone else changed it meanwhile, or when it cannot be told whether the start happened.
 - `execution await --current --wait-start 10m` waits for an execution a git push triggers, then follows it.
 - Changing the ref and starting are two API calls, so run one deployment per pipeline at a time with the CI's own concurrency control:
 
@@ -878,7 +878,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # installs the tools pinned in mise.toml, AEM Compose among them
-      - run: aem cloudmanager pipeline run --ref "${{ github.ref_name }}" --ref-restore --if-busy attach-own --await --timeout 2h
+      - run: aem cloudmanager pipeline run --ref "${{ github.ref_name }}" --ref-restore=main --if-busy attach-own --await --timeout 2h
 ```
 
 ## Instance ID Naming Convention

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wttech/aemc/pkg"
@@ -153,7 +154,7 @@ func newCMFixture(t *testing.T, replies map[string][]cmReply) cmFixture {
 	t.Helper()
 	fake := newFakeCloudManager(t, replies)
 	cm := fake.aem(t).CloudManager()
-	client, program, pipeline, err := cm.FindPipeline("", "")
+	client, program, pipeline, err := cm.FindPipeline(context.Background(), "", "")
 	require.NoError(t, err)
 	return cmFixture{fake: fake, cm: cm, client: client, program: program, pipeline: pipeline}
 }
@@ -209,7 +210,7 @@ func TestCloudManagerNavigation(t *testing.T) {
 	fake := newFakeCloudManager(t, nil)
 	cm := fake.aem(t).CloudManager()
 
-	programs, err := cm.Programs()
+	programs, err := cm.Programs(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Acme", "Acme Sandbox"}, []string{programs[0].Name, programs[1].Name}, "pages are followed, and the 'next' link of the last page is not")
 
@@ -218,21 +219,21 @@ func TestCloudManagerNavigation(t *testing.T) {
 	assert.Equal(t, "test-client", request.Header.Get("x-api-key"))
 	assert.Equal(t, "ORG@AdobeOrg", request.Header.Get("x-gw-ims-org-id"))
 
-	_, environment, err := cm.FindEnvironment("", "")
+	_, environment, err := cm.FindEnvironment(context.Background(), "", "")
 	require.NoError(t, err)
 	assert.Equal(t, "hibernated", environment.Status)
 
-	_, program, byID, err := cm.FindPipeline("1", "11")
+	_, program, byID, err := cm.FindPipeline(context.Background(), "1", "11")
 	require.NoError(t, err)
 	assert.Equal(t, "Prod Deploy", byID.Name)
 	assert.Equal(t, "main", byID.Ref())
 	assert.Equal(t, "acme-ims", program.IMSTenantID, "the tenant is kept for the web addresses")
 
-	_, _, _, err = cm.FindPipeline("", "Feature")
+	_, _, _, err = cm.FindPipeline(context.Background(), "", "Feature")
 	assert.ErrorContains(t, err, "pipeline name 'Feature' is ambiguous")
-	_, _, _, err = cm.FindPipeline("", "Missing")
+	_, _, _, err = cm.FindPipeline(context.Background(), "", "Missing")
 	assert.ErrorContains(t, err, "Dev Deploy (10)")
-	_, _, err = cm.FindProgram("Other")
+	_, _, err = cm.FindProgram(context.Background(), "Other")
 	assert.ErrorContains(t, err, "program 'Other' not found")
 }
 
@@ -459,7 +460,7 @@ func TestCloudManagerRunRestoresRefWhenNotStarted(t *testing.T) {
 			t.Parallel()
 			refused["PATCH "+cmPipelinePath] = []cmReply{{file: "program/1/pipeline/10"}}
 			f := newCMFixture(t, refused)
-			run, err := f.run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyAttachOwn, RefRestore: true})
+			run, err := f.run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyAttachOwn, RefRestore: pkg.RefRestorePrevious})
 			require.Error(t, err)
 			assert.True(t, run.RefRestored)
 			patches := f.fake.bodiesOf("PATCH " + cmPipelinePath)
@@ -476,7 +477,7 @@ func TestCloudManagerRunKeepsRefWhenStartUnknown(t *testing.T) {
 		"PUT " + cmExecutionPath:  {{drop: true}},
 		"GET " + cmExecutionPath:  {{status: http.StatusNotFound}},
 	})
-	run, err := f.run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyFail, RefRestore: true})
+	run, err := f.run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyFail, RefRestore: pkg.RefRestorePrevious})
 	assert.ErrorContains(t, err, "cannot tell whether")
 	assert.False(t, run.RefRestored, "a start that may have happened builds the ref, so it is not taken away")
 	assert.Len(t, f.fake.bodiesOf("PATCH "+cmPipelinePath), 1)
@@ -543,7 +544,7 @@ func TestCloudManagerRetriesTransientErrors(t *testing.T) {
 	fake := newFakeCloudManager(t, map[string][]cmReply{
 		"GET /api/tenants": {{status: http.StatusServiceUnavailable}, {drop: true}, {file: "tenants"}},
 	})
-	programs, err := fake.aem(t).CloudManager().Programs()
+	programs, err := fake.aem(t).CloudManager().Programs(context.Background())
 	require.NoError(t, err)
 	assert.Len(t, programs, 2)
 	assert.Equal(t, 3, fake.count("GET /api/tenants"))
@@ -591,4 +592,143 @@ func TestParseExecutionUntil(t *testing.T) {
 		_, err := pkg.ParseExecutionUntil(value)
 		assert.Error(t, err, value)
 	}
+}
+
+func inMemoryExecution(status string, steps ...cloudmanager.StepState) cloudmanager.Execution {
+	execution := cloudmanager.Execution{ID: "500", Status: status}
+	execution.Embedded.StepStates = steps
+	return execution
+}
+
+func builtExecution() cloudmanager.Execution {
+	return inMemoryExecution("RUNNING", cloudmanager.StepState{Action: "build", Status: "FINISHED", Branch: "release/1.2"})
+}
+
+func TestCloudManagerRefGuardRestoresAfterInterruption(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{"PATCH " + cmPipelinePath: {{file: "program/1/pipeline/10"}}})
+	ctx, cancel := context.WithCancel(context.Background())
+	guard := f.cm.NewRefGuard(ctx, f.client, *f.pipeline, "release/1.2", "main")
+	cancel() // the CI job was cancelled
+	execution := builtExecution()
+	guard.Finish(&execution)
+	assert.True(t, guard.Restored(), "an interruption must not leave the pipeline at the temporary ref")
+}
+
+func TestCloudManagerRefGuardFinishReadsAgain(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{
+		"PATCH " + cmPipelinePath:         {{file: "program/1/pipeline/10"}},
+		"GET " + cmExecutionPath + "/500": executionReplies("deploying-release"),
+	})
+	guard := f.cm.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
+	lastRead := inMemoryExecution("RUNNING", cloudmanager.StepState{Action: "build", Status: "RUNNING"})
+	guard.Finish(&lastRead)
+	assert.True(t, guard.Restored(), "the build may have finished since the last read")
+}
+
+func TestCloudManagerRefGuardRetriesFailedRestore(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{"PATCH " + cmPipelinePath: {{status: http.StatusConflict}, {file: "program/1/pipeline/10"}}})
+	guard := f.cm.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
+	execution := builtExecution()
+	require.NoError(t, guard.Watch(execution))
+	assert.False(t, guard.Restored())
+	guard.Finish(&execution)
+	assert.True(t, guard.Restored(), "one failed attempt is not the last")
+	assert.Equal(t, 2, f.fake.count("PATCH "+cmPipelinePath))
+}
+
+func TestCloudManagerRefGuardKeepsChangeAfterBuild(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{"GET " + cmPipelinePath: {{file: "program/1/pipeline/10-changed"}}})
+	guard := f.cm.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
+	execution := builtExecution()
+	require.NoError(t, guard.Watch(execution))
+	guard.Finish(&execution)
+	assert.False(t, guard.Restored())
+	assert.Zero(t, f.fake.count("PATCH "+cmPipelinePath), "the pipeline was repointed during the build; restoring would undo that")
+}
+
+func TestCloudManagerRunRestoreTarget(t *testing.T) {
+	t.Parallel()
+	replies := func() map[string][]cmReply {
+		return map[string][]cmReply{"GET " + cmExecutionPath: {{file: "execution/building-release"}}}
+	}
+	run, err := newCMFixture(t, replies()).run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyAttachOwn, RefRestore: "main"})
+	require.NoError(t, err)
+	assert.Equal(t, "main", run.RestoreRef, "a retried job that attaches still knows where to restore when told")
+
+	run, err = newCMFixture(t, replies()).run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyAttachOwn, RefRestore: pkg.RefRestorePrevious})
+	require.NoError(t, err)
+	assert.Empty(t, run.RestoreRef, "an attached run did not change the ref, so it does not know the previous one")
+}
+
+func TestCloudManagerRunRefNeedsBuild(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: idle()})
+	pipeline := *f.pipeline
+	pipeline.Phases = lo.Filter(pipeline.Phases, func(phase cloudmanager.PipelinePhase, _ int) bool { return phase.Type != cloudmanager.PhaseBuild })
+	_, err := f.cm.RunPipeline(context.Background(), f.client, pipeline, pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyFail})
+	assert.ErrorContains(t, err, "builds no code from git")
+	assert.Zero(t, f.fake.count("PATCH "+cmPipelinePath))
+	assert.Zero(t, f.fake.count("PUT "+cmExecutionPath))
+}
+
+func TestCloudManagerRunStartWithoutExecution(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{
+		"GET " + cmExecutionPath: {{status: http.StatusNotFound}, {file: "execution/not-started"}},
+		"PUT " + cmExecutionPath: {{status: http.StatusCreated, body: "{}"}},
+	})
+	run, err := f.run(pkg.RunOptions{IfBusy: pkg.IfBusyFail})
+	require.NoError(t, err, "an answer naming no execution is treated as lost, and the running one is read instead")
+	assert.Equal(t, "500", run.Execution.ID)
+	assert.Equal(t, 1, f.fake.count("PUT "+cmExecutionPath))
+}
+
+func TestCloudManagerAwaitCancelledByStep(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, nil)
+	for name, execution := range map[string]cloudmanager.Execution{
+		"step first":      inMemoryExecution("RUNNING", cloudmanager.StepState{Action: "deploy", EnvironmentType: "prod", Status: "CANCELLED"}),
+		"execution first": inMemoryExecution("CANCELLING", cloudmanager.StepState{Action: "deploy", EnvironmentType: "prod", Status: "FAILED"}),
+	} {
+		_, err := f.await(t, execution, "step-finished=deploy:prod", time.Minute)
+		assert.Equal(t, pkg.ExitStatusCancelled, exitStatus(err), "%s: a cancellation is told as such whichever status the read caught first", name)
+	}
+}
+
+func TestCloudManagerAwaitStepPassedBefore(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, nil)
+	approved := inMemoryExecution("RUNNING", cloudmanager.StepState{Action: "approval", EnvironmentType: "prod", Status: "FINISHED"})
+	_, err := f.await(t, approved, "step=approval:prod", time.Minute)
+	assert.NoError(t, err, "a retried job awaiting an approval already given goes on")
+}
+
+func TestCloudManagerAwaitStopsOnTokenFailure(t *testing.T) {
+	t.Parallel()
+	fake := newFakeCloudManager(t, map[string][]cmReply{"POST /ims/token/v3": {{status: http.StatusUnauthorized, body: `{"error":"invalid_client"}`}}})
+	aem := fake.aem(t)
+	v := aem.Config().Values()
+	v.Set("cloudmanager.credentials", map[string]any{"type": "oauth", "client_id": "wrong", "client_secret": "wrong", "org_id": "ORG@AdobeOrg"})
+	v.Set("cloudmanager.ims.endpoint", fake.server.URL)
+	client, err := aem.CloudManager().Client()
+	require.NoError(t, err)
+	started := time.Now()
+	_, err = aem.CloudManager().AwaitExecution(context.Background(), client, cloudmanager.Pipeline{Links: cloudmanager.Links{"http://ns.adobe.com/adobecloud/rel/execution/id": {Href: cmExecutionPath + "/{executionId}", Templated: true}}},
+		inMemoryExecution("RUNNING"), pkg.AwaitOptions{Until: pkg.ExecutionUntil{Mode: pkg.UntilFinished}, Timeout: 30 * time.Second})
+	assert.ErrorIs(t, err, cloudmanager.ErrToken)
+	assert.NotEqual(t, pkg.ExitStatusTimeout, exitStatus(err), "credentials that are refused will not pass")
+	assert.Less(t, time.Since(started), 10*time.Second)
+}
+
+func TestCloudManagerPagingEndsOnRepeatedPage(t *testing.T) {
+	t.Parallel()
+	fake := newFakeCloudManager(t, map[string][]cmReply{"GET /api/tenants": {{status: http.StatusOK, body: `{"_embedded":{"tenants":[{"id":"acme","_links":{"http://ns.adobe.com/adobecloud/rel/programs":{"href":"/api/tenant/acme/programs"}}}]},"_links":{"next":{"href":"/api/tenants"}}}`}}})
+	programs, err := fake.aem(t).CloudManager().Programs(context.Background())
+	require.NoError(t, err)
+	assert.NotEmpty(t, programs)
+	assert.Equal(t, 1, fake.count("GET /api/tenants"), "a page read before ends the paging")
 }

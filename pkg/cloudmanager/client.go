@@ -54,7 +54,8 @@ func New(opts Options) *Client {
 		SetRetryWaitTime(opts.RetryWait).
 		SetRetryMaxWaitTime(opts.RetryMaxWait).
 		SetRetryAfter(retryAfter).
-		AddRetryCondition(transient)
+		AddRetryCondition(transient).
+		SetRedirectPolicy(resty.DomainCheckRedirectPolicy(hostname(opts.EntryURL)))
 	if opts.RequestLog != nil {
 		rest.OnRequestLog(opts.RequestLog)
 	}
@@ -144,10 +145,13 @@ func (c *Client) Delete(ctx context.Context, href string) error {
 	return err
 }
 
-// GetAll reads every page of a list, following its 'next' links.
+// GetAll reads every page of a list, following its 'next' links. Cloud Manager gives a 'next' link also on the last page,
+// so paging ends on the total, an empty page, or a page read before.
 func GetAll[L Paged](ctx context.Context, c *Client, href string, items func(L) int) error {
 	listed := 0
-	for href != "" {
+	seen := map[string]bool{}
+	for href != "" && !seen[c.absolute(href)] {
+		seen[c.absolute(href)] = true
 		var list L
 		if err := c.Get(ctx, href, &list); err != nil {
 			return err
@@ -172,7 +176,12 @@ func (c *Client) send(ctx context.Context, method, href string, body any, result
 	if result != nil {
 		request.SetResult(result)
 	}
-	response, err := request.Execute(method, c.absolute(href))
+	target := c.absolute(href)
+	if host(target) != host(c.opts.EntryURL) {
+		// the credentials go with every request, so they are sent nowhere but to the Cloud Manager API
+		return nil, fmt.Errorf("Cloud Manager API link '%s' leads away from '%s'; refusing to send the credentials there", href, host(c.opts.EntryURL))
+	}
+	response, err := request.Execute(method, target)
 	if err != nil {
 		return nil, fmt.Errorf("cannot call Cloud Manager API (%s %s): %w", method, href, err)
 	}
@@ -195,6 +204,30 @@ func (c *Client) absolute(href string) string {
 	}
 	return origin + "/" + strings.TrimPrefix(href, "/")
 }
+
+// host is the host (with port) of an address; empty when it cannot be parsed.
+func host(address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return parsed.Host
+}
+
+// hostname is the host of an address without its port.
+func hostname(address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return parsed.Hostname()
+}
+
+// ErrToken marks a failure to obtain an access token; the request it was for was not sent.
+var ErrToken = errors.New("cannot obtain an IMS access token for Cloud Manager")
+
+// TokenFailure tells that a request was not sent as no access token was obtained.
+func TokenFailure(err error) bool { return errors.Is(err, ErrToken) }
 
 // APIError is a response with an error status; the raw body is kept for the details.
 type APIError struct {

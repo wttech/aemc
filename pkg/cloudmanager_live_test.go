@@ -41,17 +41,17 @@ func TestCloudManagerLiveRead(t *testing.T) {
 	cm := liveCloudManager(t)
 	ctx := context.Background()
 
-	programs, err := cm.Programs()
+	programs, err := cm.Programs(context.Background())
 	require.NoError(t, err)
 	assert.NotEmpty(t, programs)
 
-	client, program, err := cm.FindProgram("")
+	client, program, err := cm.FindProgram(context.Background(), "")
 	require.NoError(t, err)
 	environments, err := client.Environments(ctx, *program)
 	require.NoError(t, err)
 	assert.NotEmpty(t, environments)
 
-	_, _, pipeline, err := cm.FindPipeline("", "")
+	_, _, pipeline, err := cm.FindPipeline(context.Background(), "", "")
 	require.NoError(t, err)
 	executions, err := client.Executions(ctx, *pipeline)
 	require.NoError(t, err)

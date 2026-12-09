@@ -140,7 +140,7 @@ func (t *cloudManagerTransport) RoundTrip(request *http.Request) (*http.Response
 func (t *cloudManagerTransport) send(request *http.Request) (*http.Response, error) {
 	token, err := t.source.Token()
 	if err != nil {
-		return nil, fmt.Errorf("cannot obtain an IMS access token for Cloud Manager: %w", err)
+		return nil, fmt.Errorf("%w: %w", cloudmanager.ErrToken, err)
 	}
 	authorized := request.Clone(request.Context())
 	token.SetAuthHeader(authorized)
@@ -150,16 +150,16 @@ func (t *cloudManagerTransport) send(request *http.Request) (*http.Response, err
 }
 
 // Programs lists the programs the credentials reach.
-func (cm *CloudManager) Programs() ([]cloudmanager.Program, error) {
+func (cm *CloudManager) Programs(ctx context.Context) ([]cloudmanager.Program, error) {
 	client, err := cm.Client()
 	if err != nil {
 		return nil, err
 	}
-	return client.Programs(context.Background())
+	return client.Programs(ctx)
 }
 
 // FindProgram reads the program named or identified by ref, or the default program when ref is empty.
-func (cm *CloudManager) FindProgram(ref string) (*cloudmanager.Client, *cloudmanager.Program, error) {
+func (cm *CloudManager) FindProgram(ctx context.Context, ref string) (*cloudmanager.Client, *cloudmanager.Program, error) {
 	client, err := cm.Client()
 	if err != nil {
 		return nil, nil, err
@@ -168,7 +168,7 @@ func (cm *CloudManager) FindProgram(ref string) (*cloudmanager.Client, *cloudman
 	if ref == "" {
 		return nil, nil, fmt.Errorf("name the program with '--program' or 'cloudmanager.program'")
 	}
-	programs, err := client.Programs(context.Background())
+	programs, err := client.Programs(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -176,7 +176,7 @@ func (cm *CloudManager) FindProgram(ref string) (*cloudmanager.Client, *cloudman
 	if err != nil {
 		return nil, nil, err
 	}
-	program, err := cloudmanager.Read[cloudmanager.Program](context.Background(), client, listed.Links)
+	program, err := cloudmanager.Read[cloudmanager.Program](ctx, client, listed.Links)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -185,8 +185,8 @@ func (cm *CloudManager) FindProgram(ref string) (*cloudmanager.Client, *cloudman
 }
 
 // FindEnvironment reads the environment named or identified by ref in a program, or the default one when ref is empty.
-func (cm *CloudManager) FindEnvironment(programRef, ref string) (*cloudmanager.Client, *cloudmanager.Environment, error) {
-	client, program, err := cm.FindProgram(programRef)
+func (cm *CloudManager) FindEnvironment(ctx context.Context, programRef, ref string) (*cloudmanager.Client, *cloudmanager.Environment, error) {
+	client, program, err := cm.FindProgram(ctx, programRef)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -194,7 +194,7 @@ func (cm *CloudManager) FindEnvironment(programRef, ref string) (*cloudmanager.C
 	if ref == "" {
 		return nil, nil, fmt.Errorf("name the environment with '--environment' or 'cloudmanager.environment'")
 	}
-	environments, err := client.Environments(context.Background(), *program)
+	environments, err := client.Environments(ctx, *program)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -203,8 +203,8 @@ func (cm *CloudManager) FindEnvironment(programRef, ref string) (*cloudmanager.C
 }
 
 // FindPipeline reads the pipeline named or identified by ref in a program, or the default one when ref is empty.
-func (cm *CloudManager) FindPipeline(programRef, ref string) (*cloudmanager.Client, *cloudmanager.Program, *cloudmanager.Pipeline, error) {
-	client, program, err := cm.FindProgram(programRef)
+func (cm *CloudManager) FindPipeline(ctx context.Context, programRef, ref string) (*cloudmanager.Client, *cloudmanager.Program, *cloudmanager.Pipeline, error) {
+	client, program, err := cm.FindProgram(ctx, programRef)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -212,7 +212,7 @@ func (cm *CloudManager) FindPipeline(programRef, ref string) (*cloudmanager.Clie
 	if ref == "" {
 		return nil, nil, nil, fmt.Errorf("name the pipeline with '--pipeline' or 'cloudmanager.pipeline'")
 	}
-	pipelines, err := client.Pipelines(context.Background(), *program)
+	pipelines, err := client.Pipelines(ctx, *program)
 	if err != nil {
 		return nil, nil, nil, err
 	}

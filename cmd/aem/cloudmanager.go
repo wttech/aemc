@@ -47,7 +47,7 @@ func (c *CLI) cmProgramCmd() *cobra.Command {
 		Aliases: []string{"ls"},
 		Short:   "List the programs the credentials reach",
 		Run: func(cmd *cobra.Command, args []string) {
-			programs, err := c.aem.CloudManager().Programs()
+			programs, err := c.aem.CloudManager().Programs(context.Background())
 			if err != nil {
 				c.Error(err)
 				return
@@ -60,7 +60,7 @@ func (c *CLI) cmProgramCmd() *cobra.Command {
 		Use:   "read",
 		Short: "Read the program",
 		Run: func(cmd *cobra.Command, args []string) {
-			_, program, err := c.aem.CloudManager().FindProgram("")
+			_, program, err := c.aem.CloudManager().FindProgram(context.Background(), "")
 			if err != nil {
 				c.Error(err)
 				return
@@ -83,7 +83,7 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 		Aliases: []string{"ls"},
 		Short:   "List the environments of the program",
 		Run: func(cmd *cobra.Command, args []string) {
-			client, program, err := c.aem.CloudManager().FindProgram("")
+			client, program, err := c.aem.CloudManager().FindProgram(context.Background(), "")
 			if err != nil {
 				c.Error(err)
 				return
@@ -101,7 +101,7 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 		Use:   "read",
 		Short: "Read the environment",
 		Run: func(cmd *cobra.Command, args []string) {
-			_, environment, err := c.aem.CloudManager().FindEnvironment("", "")
+			_, environment, err := c.aem.CloudManager().FindEnvironment(context.Background(), "", "")
 			if err != nil {
 				c.Error(err)
 				return
@@ -145,7 +145,7 @@ func (c *CLI) cmPipelineCmd() *cobra.Command {
 		Aliases: []string{"ls"},
 		Short:   "List the pipelines of the program",
 		Run: func(cmd *cobra.Command, args []string) {
-			client, program, err := c.aem.CloudManager().FindProgram("")
+			client, program, err := c.aem.CloudManager().FindProgram(context.Background(), "")
 			if err != nil {
 				c.Error(err)
 				return
@@ -163,7 +163,7 @@ func (c *CLI) cmPipelineCmd() *cobra.Command {
 		Use:   "read",
 		Short: "Read the pipeline",
 		Run: func(cmd *cobra.Command, args []string) {
-			_, _, pipeline, err := c.aem.CloudManager().FindPipeline("", "")
+			_, _, pipeline, err := c.aem.CloudManager().FindPipeline(context.Background(), "", "")
 			if err != nil {
 				c.Error(err)
 				return
@@ -177,7 +177,7 @@ func (c *CLI) cmPipelineCmd() *cobra.Command {
 		Use:   "cache-delete",
 		Short: "Delete the build cache of the pipeline",
 		Run: func(cmd *cobra.Command, args []string) {
-			client, _, pipeline, err := c.aem.CloudManager().FindPipeline("", "")
+			client, _, pipeline, err := c.aem.CloudManager().FindPipeline(context.Background(), "", "")
 			if err != nil {
 				c.Error(err)
 				return
@@ -195,20 +195,21 @@ func (c *CLI) cmPipelineCmd() *cobra.Command {
 func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run",
+		Args:  cobra.NoArgs, // '--ref-restore main' would otherwise drop 'main' silently; it is '--ref-restore=main'
 		Short: "Start the pipeline, optionally awaiting its execution",
 		Long: "Start the pipeline, optionally awaiting its execution.\n" +
 			"With '--ref' the build phases are pointed at that branch or tag first; the previous ref is in the output field 'previousRef'.\n" +
 			"For CI jobs that may be repeated, '--if-busy attach-own' follows the execution an earlier attempt of the same credentials started.",
 		Run: func(cmd *cobra.Command, args []string) {
 			ref, _ := cmd.Flags().GetString("ref")
-			refRestore, _ := cmd.Flags().GetBool("ref-restore")
+			refRestore, _ := cmd.Flags().GetString("ref-restore")
 			await, _ := cmd.Flags().GetBool("await")
 			ifBusy, _ := cmd.Flags().GetString("if-busy")
 			if !lo.Contains(pkg.IfBusyValues(), ifBusy) {
 				c.Error(fmt.Errorf("flag 'if-busy' must be one of: %s", strings.Join(pkg.IfBusyValues(), ", ")))
 				return
 			}
-			if refRestore && (ref == "" || !await) {
+			if refRestore != "" && (ref == "" || !await) {
 				c.Error(fmt.Errorf("flag 'ref-restore' needs '--ref' and '--await', as the ref is restored once the build has taken the code"))
 				return
 			}
@@ -219,7 +220,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			ctx, stop := interruptible()
 			defer stop()
 			cm := c.aem.CloudManager()
-			client, program, pipeline, err := cm.FindPipeline("", "")
+			client, program, pipeline, err := cm.FindPipeline(ctx, "", "")
 			if err != nil {
 				c.Error(err)
 				return
@@ -229,7 +230,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 				c.SetOutput("previousRef", run.PreviousRef)
 			}
 			if err != nil {
-				if refRestore {
+				if refRestore != "" {
 					c.SetOutput("refRestored", run.RefRestored)
 				}
 				c.Error(err)
@@ -241,13 +242,13 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 				opts := pkg.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cloudmanager.execution.timeout")}
 				var guard *pkg.RefGuard
 				if ref != "" {
-					guard = cm.NewRefGuard(ctx, client, *pipeline, ref, lo.Ternary(refRestore, run.PreviousRef, ""))
+					guard = cm.NewRefGuard(ctx, client, *pipeline, ref, run.RestoreRef)
 					opts.Watch = guard.Watch
 				}
 				execution, err = cm.AwaitExecution(ctx, client, *pipeline, *execution, opts)
 				if guard != nil {
 					guard.Finish(execution)
-					if refRestore {
+					if refRestore != "" {
 						c.SetOutput("refRestored", guard.Restored())
 					}
 				}
@@ -261,7 +262,8 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().String("ref", "", "Branch or tag to build")
-	cmd.Flags().Bool("ref-restore", false, "Point the pipeline back at its previous ref once the build has taken the code (needs '--ref' and '--await')")
+	cmd.Flags().String("ref-restore", "", "Point the pipeline back at a ref once the build has taken the code (needs '--ref' and '--await'); alone, at the ref this run changed, with '=<ref>' at that ref, also when a retried job did not change it")
+	cmd.Flags().Lookup("ref-restore").NoOptDefVal = pkg.RefRestorePrevious
 	cmd.Flags().Bool("await", false, "Wait for the execution (see '--until')")
 	cmd.Flags().String("if-busy", pkg.IfBusyFail, fmt.Sprintf("What to do when the pipeline already runs: %s", strings.Join(pkg.IfBusyValues(), ", ")))
 	c.executionAwaitFlags(cmd)
@@ -279,7 +281,7 @@ func (c *CLI) cmExecutionCmd() *cobra.Command {
 		Aliases: []string{"ls"},
 		Short:   "List the latest executions of the pipeline",
 		Run: func(cmd *cobra.Command, args []string) {
-			client, _, pipeline, err := c.aem.CloudManager().FindPipeline("", "")
+			client, _, pipeline, err := c.aem.CloudManager().FindPipeline(context.Background(), "", "")
 			if err != nil {
 				c.Error(err)
 				return
@@ -365,7 +367,7 @@ func (c *CLI) executionAwaitFlags(cmd *cobra.Command) {
 // unless waitStart is given and an execution starts within it).
 func (c *CLI) selectedExecution(ctx context.Context, cmd *cobra.Command, waitStart time.Duration) (*cloudmanager.Client, *cloudmanager.Program, *cloudmanager.Pipeline, *cloudmanager.Execution, bool) {
 	cm := c.aem.CloudManager()
-	client, program, pipeline, err := cm.FindPipeline("", "")
+	client, program, pipeline, err := cm.FindPipeline(ctx, "", "")
 	if err != nil {
 		c.Error(err)
 		return nil, nil, nil, nil, false

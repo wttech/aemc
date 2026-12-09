@@ -19,11 +19,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wttech/aemc/pkg"
 	"github.com/wttech/aemc/pkg/cfg"
-	"github.com/wttech/aemc/pkg/cloudmanager"
+	"github.com/wttech/aemc/pkg/cm"
 )
 
 const (
-	cmFixtures      = "cloudmanager/testdata/api"
+	cmFixtures      = "cm/testdata/api"
 	cmExecutionPath = "/api/program/1/pipeline/10/execution"
 	cmPipelinePath  = "/api/program/1/pipeline/10"
 	// cmIdentity is the technical account of the test token; the execution fixtures were started by it.
@@ -144,30 +144,30 @@ func (f *fakeCloudManager) aem(t *testing.T) *pkg.AEM {
 
 type cmFixture struct {
 	fake     *fakeCloudManager
-	cm       *pkg.CloudManager
-	client   *cloudmanager.Client
-	program  *cloudmanager.Program
-	pipeline *cloudmanager.Pipeline
+	manager  *pkg.CloudManager
+	client   *cm.Client
+	program  *cm.Program
+	pipeline *cm.Pipeline
 }
 
 func newCMFixture(t *testing.T, replies map[string][]cmReply) cmFixture {
 	t.Helper()
 	fake := newFakeCloudManager(t, replies)
-	cm := fake.aem(t).CloudManager()
-	client, program, pipeline, err := cm.FindPipeline(context.Background(), "", "")
+	manager := fake.aem(t).CloudManager()
+	client, program, pipeline, err := manager.FindPipeline(context.Background(), "", "")
 	require.NoError(t, err)
-	return cmFixture{fake: fake, cm: cm, client: client, program: program, pipeline: pipeline}
+	return cmFixture{fake: fake, manager: manager, client: client, program: program, pipeline: pipeline}
 }
 
-func (f cmFixture) run(opts pkg.RunOptions) (pkg.PipelineRun, error) {
-	return f.cm.RunPipeline(context.Background(), f.client, *f.pipeline, opts)
+func (f cmFixture) run(opts cm.RunOptions) (cm.PipelineRun, error) {
+	return f.manager.RunPipeline(context.Background(), f.client, *f.pipeline, opts)
 }
 
-func (f cmFixture) await(t *testing.T, execution cloudmanager.Execution, until string, timeout time.Duration) (*cloudmanager.Execution, error) {
+func (f cmFixture) await(t *testing.T, execution cm.Execution, until string, timeout time.Duration) (*cm.Execution, error) {
 	t.Helper()
-	parsed, err := pkg.ParseExecutionUntil(until)
+	parsed, err := cm.ParseExecutionUntil(until)
 	require.NoError(t, err)
-	return f.cm.AwaitExecution(context.Background(), f.client, *f.pipeline, execution, pkg.AwaitOptions{Until: parsed, Timeout: timeout})
+	return f.manager.AwaitExecution(context.Background(), f.client, *f.pipeline, execution, cm.AwaitOptions{Until: parsed, Timeout: timeout})
 }
 
 func executionReplies(files ...string) []cmReply {
@@ -184,21 +184,21 @@ func started() []cmReply {
 	return []cmReply{{status: http.StatusCreated, file: "execution/not-started"}}
 }
 
-func runAndAwait(t *testing.T, until string, timeout time.Duration, polled ...string) (*cloudmanager.Execution, error) {
+func runAndAwait(t *testing.T, until string, timeout time.Duration, polled ...string) (*cm.Execution, error) {
 	t.Helper()
 	f := newCMFixture(t, map[string][]cmReply{
 		"GET " + cmExecutionPath:          idle(),
 		"PUT " + cmExecutionPath:          started(),
 		"GET " + cmExecutionPath + "/500": executionReplies(polled...),
 	})
-	run, err := f.run(pkg.RunOptions{IfBusy: pkg.IfBusyFail})
+	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail})
 	require.NoError(t, err)
 	require.True(t, run.Started)
 	return f.await(t, *run.Execution, until, timeout)
 }
 
 func exitStatus(err error) string {
-	var statusErr pkg.ExitStatusError
+	var statusErr cm.ExitStatusError
 	if errors.As(err, &statusErr) {
 		return statusErr.ExitStatus()
 	}
@@ -208,9 +208,9 @@ func exitStatus(err error) string {
 func TestCloudManagerNavigation(t *testing.T) {
 	t.Parallel()
 	fake := newFakeCloudManager(t, nil)
-	cm := fake.aem(t).CloudManager()
+	manager := fake.aem(t).CloudManager()
 
-	programs, err := cm.Programs(context.Background())
+	programs, err := manager.Programs(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Acme", "Acme Sandbox"}, []string{programs[0].Name, programs[1].Name}, "pages are followed, and the 'next' link of the last page is not")
 
@@ -219,30 +219,30 @@ func TestCloudManagerNavigation(t *testing.T) {
 	assert.Equal(t, "test-client", request.Header.Get("x-api-key"))
 	assert.Equal(t, "ORG@AdobeOrg", request.Header.Get("x-gw-ims-org-id"))
 
-	_, environment, err := cm.FindEnvironment(context.Background(), "", "")
+	_, environment, err := manager.FindEnvironment(context.Background(), "", "")
 	require.NoError(t, err)
 	assert.Equal(t, "hibernated", environment.Status)
 
-	_, program, byID, err := cm.FindPipeline(context.Background(), "1", "11")
+	_, program, byID, err := manager.FindPipeline(context.Background(), "1", "11")
 	require.NoError(t, err)
 	assert.Equal(t, "Prod Deploy", byID.Name)
 	assert.Equal(t, "main", byID.Ref())
 	assert.Equal(t, "acme-ims", program.IMSTenantID, "the tenant is kept for the web addresses")
 
-	_, _, _, err = cm.FindPipeline(context.Background(), "", "Feature")
+	_, _, _, err = manager.FindPipeline(context.Background(), "", "Feature")
 	assert.ErrorContains(t, err, "pipeline name 'Feature' is ambiguous")
-	_, _, _, err = cm.FindPipeline(context.Background(), "", "Missing")
+	_, _, _, err = manager.FindPipeline(context.Background(), "", "Missing")
 	assert.ErrorContains(t, err, "Dev Deploy (10)")
-	_, _, err = cm.FindProgram(context.Background(), "Other")
+	_, _, err = manager.FindProgram(context.Background(), "Other")
 	assert.ErrorContains(t, err, "program 'Other' not found")
 }
 
 func TestCloudManagerIdentityAndURL(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, nil)
-	assert.Equal(t, cmIdentity, f.cm.Identity())
+	assert.Equal(t, cmIdentity, f.manager.Identity())
 	assert.Equal(t, "https://experience.adobe.com/#/@acme-ims/cloud-manager/pipelineexecution.html/program/1/pipeline/10/execution/500",
-		f.cm.ExecutionURL(*f.program, cloudmanager.Execution{ID: "500", ProgramID: "1", PipelineID: "10"}))
+		f.manager.ExecutionURL(*f.program, cm.Execution{ID: "500", ProgramID: "1", PipelineID: "10"}))
 }
 
 func TestCloudManagerAwaitFinished(t *testing.T) {
@@ -255,20 +255,20 @@ func TestCloudManagerAwaitFinished(t *testing.T) {
 func TestCloudManagerAwaitFailed(t *testing.T) {
 	t.Parallel()
 	_, err := runAndAwait(t, "finished", time.Minute, "building", "failed")
-	assert.Equal(t, pkg.ExitStatusFailed, exitStatus(err))
+	assert.Equal(t, cm.ExitStatusFailed, exitStatus(err))
 	assert.ErrorContains(t, err, "step 'deploy:dev' is 'FAILED'")
 }
 
 func TestCloudManagerAwaitCancelled(t *testing.T) {
 	t.Parallel()
 	_, err := runAndAwait(t, "finished", time.Minute, "cancelled")
-	assert.Equal(t, pkg.ExitStatusCancelled, exitStatus(err))
+	assert.Equal(t, cm.ExitStatusCancelled, exitStatus(err))
 }
 
 func TestCloudManagerAwaitTimeout(t *testing.T) {
 	t.Parallel()
 	execution, err := runAndAwait(t, "finished", 20*time.Millisecond, "building")
-	assert.Equal(t, pkg.ExitStatusTimeout, exitStatus(err))
+	assert.Equal(t, cm.ExitStatusTimeout, exitStatus(err))
 	assert.Equal(t, "RUNNING", execution.Status, "the last state read is returned")
 }
 
@@ -288,7 +288,7 @@ func TestCloudManagerAwaitStep(t *testing.T) {
 	assert.ErrorContains(t, err, "add an environment type, one of: stage, prod")
 
 	_, err = runAndAwait(t, "step=approval:prod", time.Minute, "building", "finished")
-	assert.Equal(t, pkg.ExitStatusFailed, exitStatus(err), "an execution ending without the step fails the wait")
+	assert.Equal(t, cm.ExitStatusFailed, exitStatus(err), "an execution ending without the step fails the wait")
 	assert.ErrorContains(t, err, "ended with status 'FINISHED' without reaching 'step=approval:prod'")
 }
 
@@ -305,7 +305,7 @@ func TestCloudManagerAwaitSurvivesPassingFailures(t *testing.T) {
 	polled := []cmReply{{file: "execution/building"}, unavailable, unavailable, unavailable, unavailable, unavailable, {drop: true}, {drop: true}, {drop: true}, {drop: true}, {file: "execution/finished"}}
 	f := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath + "/500": polled})
 
-	execution, err := f.await(t, cloudmanager.Execution{ID: "500", Status: "RUNNING"}, "finished", time.Minute)
+	execution, err := f.await(t, cm.Execution{ID: "500", Status: "RUNNING"}, "finished", time.Minute)
 	require.NoError(t, err, "outages of the API while awaiting are waited out")
 	assert.Equal(t, "FINISHED", execution.Status)
 }
@@ -315,7 +315,7 @@ func TestCloudManagerAwaitStopsOnLastingFailure(t *testing.T) {
 	f := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath + "/404": {{status: http.StatusNotFound, body: `{"title":"Execution not found"}`}}})
 
 	started := time.Now()
-	_, err := f.await(t, cloudmanager.Execution{ID: "404", Status: "RUNNING"}, "finished", 30*time.Second)
+	_, err := f.await(t, cm.Execution{ID: "404", Status: "RUNNING"}, "finished", 30*time.Second)
 	assert.ErrorContains(t, err, "Execution not found")
 	assert.Less(t, time.Since(started), 10*time.Second, "a failure that repeats ends the wait at once, not at the timeout")
 }
@@ -324,8 +324,8 @@ func TestCloudManagerAwaitTimeoutTellsLastFailure(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath + "/500": {{status: http.StatusBadGateway}}})
 
-	_, err := f.await(t, cloudmanager.Execution{ID: "500", Status: "RUNNING"}, "finished", 30*time.Millisecond)
-	assert.Equal(t, pkg.ExitStatusTimeout, exitStatus(err))
+	_, err := f.await(t, cm.Execution{ID: "500", Status: "RUNNING"}, "finished", 30*time.Millisecond)
+	assert.Equal(t, cm.ExitStatusTimeout, exitStatus(err))
 	assert.ErrorContains(t, err, "502")
 }
 
@@ -335,7 +335,7 @@ func TestCloudManagerAwaitInterrupted(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 
-	_, err := f.cm.AwaitExecution(ctx, f.client, *f.pipeline, cloudmanager.Execution{ID: "500"}, pkg.AwaitOptions{Until: pkg.ExecutionUntil{Mode: pkg.UntilFinished}, Timeout: time.Hour})
+	_, err := f.manager.AwaitExecution(ctx, f.client, *f.pipeline, cm.Execution{ID: "500"}, cm.AwaitOptions{Until: cm.ExecutionUntil{Mode: cm.UntilFinished}, Timeout: time.Hour})
 	assert.ErrorContains(t, err, "keeps running in Cloud Manager, follow it again with 'aem cloudmanager execution await --execution 500'")
 }
 
@@ -343,24 +343,24 @@ func TestCloudManagerAwaitStart(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: {{status: http.StatusNotFound}, {status: http.StatusNotFound}, {file: "execution/building-other"}}})
 
-	execution, err := f.cm.AwaitStart(context.Background(), f.client, *f.pipeline, time.Minute)
+	execution, err := f.manager.AwaitStart(context.Background(), f.client, *f.pipeline, time.Minute)
 	require.NoError(t, err)
 	assert.Equal(t, "ON_COMMIT", execution.Trigger)
 
 	idleFixture := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: idle()})
-	_, err = idleFixture.cm.AwaitStart(context.Background(), idleFixture.client, *idleFixture.pipeline, 20*time.Millisecond)
-	assert.Equal(t, pkg.ExitStatusTimeout, exitStatus(err))
+	_, err = idleFixture.manager.AwaitStart(context.Background(), idleFixture.client, *idleFixture.pipeline, 20*time.Millisecond)
+	assert.Equal(t, cm.ExitStatusTimeout, exitStatus(err))
 }
 
 func TestCloudManagerRunBusy(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: executionReplies("building")})
 
-	_, err := f.run(pkg.RunOptions{IfBusy: pkg.IfBusyFail})
-	assert.Equal(t, pkg.ExitStatusBusy, exitStatus(err))
+	_, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail})
+	assert.Equal(t, cm.ExitStatusBusy, exitStatus(err))
 	assert.ErrorContains(t, err, "execution '500' (RUNNING)")
 
-	run, err := f.run(pkg.RunOptions{IfBusy: pkg.IfBusyAttach})
+	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyAttach})
 	require.NoError(t, err)
 	assert.False(t, run.Started)
 	assert.Equal(t, "500", run.Execution.ID)
@@ -370,17 +370,17 @@ func TestCloudManagerRunBusy(t *testing.T) {
 func TestCloudManagerRunAttachOwn(t *testing.T) {
 	t.Parallel()
 	own := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: executionReplies("building")})
-	run, err := own.run(pkg.RunOptions{IfBusy: pkg.IfBusyAttachOwn})
+	run, err := own.run(cm.RunOptions{IfBusy: cm.IfBusyAttachOwn})
 	require.NoError(t, err, "a repeated job follows what its credentials started")
 	assert.False(t, run.Started)
 
-	_, err = own.run(pkg.RunOptions{IfBusy: pkg.IfBusyAttachOwn, Ref: "release/1.2"})
-	assert.Equal(t, pkg.ExitStatusBusy, exitStatus(err))
+	_, err = own.run(cm.RunOptions{IfBusy: cm.IfBusyAttachOwn, Ref: "release/1.2"})
+	assert.Equal(t, cm.ExitStatusBusy, exitStatus(err))
 	assert.ErrorContains(t, err, "it builds 'main', not 'release/1.2'")
 
 	other := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: executionReplies("building-other")})
-	_, err = other.run(pkg.RunOptions{IfBusy: pkg.IfBusyAttachOwn})
-	assert.Equal(t, pkg.ExitStatusBusy, exitStatus(err))
+	_, err = other.run(cm.RunOptions{IfBusy: cm.IfBusyAttachOwn})
+	assert.Equal(t, cm.ExitStatusBusy, exitStatus(err))
 	assert.ErrorContains(t, err, "started by 'ON_COMMIT', not by these credentials")
 	assert.Zero(t, other.fake.count("PUT "+cmExecutionPath))
 }
@@ -391,8 +391,8 @@ func TestCloudManagerRunBusyOnStart(t *testing.T) {
 		"GET " + cmExecutionPath: {{status: http.StatusNotFound}, {file: "execution/building-other"}},
 		"PUT " + cmExecutionPath: {{status: http.StatusPreconditionFailed}},
 	})
-	_, err := f.run(pkg.RunOptions{IfBusy: pkg.IfBusyAttachOwn})
-	assert.Equal(t, pkg.ExitStatusBusy, exitStatus(err), "another start in the meantime is not taken as this run's")
+	_, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyAttachOwn})
+	assert.Equal(t, cm.ExitStatusBusy, exitStatus(err), "another start in the meantime is not taken as this run's")
 	assert.ErrorContains(t, err, "not by these credentials")
 }
 
@@ -402,7 +402,7 @@ func TestCloudManagerRunRetriesRefusedStart(t *testing.T) {
 		"GET " + cmExecutionPath: idle(),
 		"PUT " + cmExecutionPath: {{status: http.StatusServiceUnavailable, retryAfter: "0", body: `{"title":"Cloud Manager is in maintenance"}`}, {status: http.StatusTooManyRequests}, {status: http.StatusCreated, file: "execution/not-started"}},
 	})
-	run, err := f.run(pkg.RunOptions{IfBusy: pkg.IfBusyFail})
+	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail})
 	require.NoError(t, err, "503 and 429 tell that nothing started, so the start is repeated")
 	assert.True(t, run.Started)
 	assert.Equal(t, 3, f.fake.count("PUT "+cmExecutionPath))
@@ -417,7 +417,7 @@ func TestCloudManagerRunAdoptsStartWithLostAnswer(t *testing.T) {
 				"GET " + cmExecutionPath: {{status: http.StatusNotFound}, {file: "execution/not-started"}},
 				"PUT " + cmExecutionPath: {lost},
 			})
-			run, err := f.run(pkg.RunOptions{IfBusy: pkg.IfBusyFail})
+			run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail})
 			require.NoError(t, err)
 			assert.True(t, run.Started)
 			assert.Equal(t, "500", run.Execution.ID)
@@ -432,7 +432,7 @@ func TestCloudManagerRunDoesNotAdoptOthersAfterLostAnswer(t *testing.T) {
 		"GET " + cmExecutionPath: {{status: http.StatusNotFound}, {file: "execution/building-other"}},
 		"PUT " + cmExecutionPath: {{drop: true}},
 	})
-	_, err := f.run(pkg.RunOptions{IfBusy: pkg.IfBusyFail})
+	_, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail})
 	assert.ErrorContains(t, err, "cannot tell whether pipeline 'Dev Deploy' started")
 }
 
@@ -442,7 +442,7 @@ func TestCloudManagerRunWithRef(t *testing.T) {
 		"PATCH " + cmPipelinePath: {{file: "program/1/pipeline/10"}},
 		"PUT " + cmExecutionPath:  {{status: http.StatusBadRequest, body: `{"title":"Pipeline execution failed","status":400}`}},
 	})
-	run, err := f.run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyFail})
+	run, err := f.run(cm.RunOptions{Ref: "release/1.2", IfBusy: cm.IfBusyFail})
 	assert.ErrorContains(t, err, "Pipeline execution failed")
 	assert.Equal(t, "main", run.PreviousRef, "the previous ref is known even when the start fails, so a job can restore it")
 	assert.JSONEq(t, `{"phases":[{"name":"BUILD_1","type":"BUILD","repositoryId":"7","branch":"release/1.2"}]}`, f.fake.bodiesOf("PATCH " + cmPipelinePath)[0])
@@ -460,7 +460,7 @@ func TestCloudManagerRunRestoresRefWhenNotStarted(t *testing.T) {
 			t.Parallel()
 			refused["PATCH "+cmPipelinePath] = []cmReply{{file: "program/1/pipeline/10"}}
 			f := newCMFixture(t, refused)
-			run, err := f.run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyAttachOwn, RefRestore: pkg.RefRestorePrevious})
+			run, err := f.run(cm.RunOptions{Ref: "release/1.2", IfBusy: cm.IfBusyAttachOwn, RefRestore: cm.RefRestorePrevious})
 			require.Error(t, err)
 			assert.True(t, run.RefRestored)
 			patches := f.fake.bodiesOf("PATCH " + cmPipelinePath)
@@ -477,7 +477,7 @@ func TestCloudManagerRunKeepsRefWhenStartUnknown(t *testing.T) {
 		"PUT " + cmExecutionPath:  {{drop: true}},
 		"GET " + cmExecutionPath:  {{status: http.StatusNotFound}},
 	})
-	run, err := f.run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyFail, RefRestore: pkg.RefRestorePrevious})
+	run, err := f.run(cm.RunOptions{Ref: "release/1.2", IfBusy: cm.IfBusyFail, RefRestore: cm.RefRestorePrevious})
 	assert.ErrorContains(t, err, "cannot tell whether")
 	assert.False(t, run.RefRestored, "a start that may have happened builds the ref, so it is not taken away")
 	assert.Len(t, f.fake.bodiesOf("PATCH "+cmPipelinePath), 1)
@@ -489,9 +489,9 @@ func TestCloudManagerRefGuard(t *testing.T) {
 		"PATCH " + cmPipelinePath:         {{file: "program/1/pipeline/10"}},
 		"GET " + cmExecutionPath + "/500": executionReplies("building-release", "deploying-release", "finished"),
 	})
-	guard := f.cm.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
-	execution, err := f.cm.AwaitExecution(context.Background(), f.client, *f.pipeline, cloudmanager.Execution{ID: "500"}, pkg.AwaitOptions{
-		Until: pkg.ExecutionUntil{Mode: pkg.UntilStepFinished, Action: "deploy", EnvironmentType: "dev"}, Timeout: time.Minute, Watch: guard.Watch,
+	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
+	execution, err := f.manager.AwaitExecution(context.Background(), f.client, *f.pipeline, cm.Execution{ID: "500"}, cm.AwaitOptions{
+		Until: cm.ExecutionUntil{Mode: cm.UntilStepFinished, Action: "deploy", EnvironmentType: "dev"}, Timeout: time.Minute, Watch: guard.Watch,
 	})
 	require.NoError(t, err)
 	guard.Finish(execution)
@@ -504,11 +504,11 @@ func TestCloudManagerRefGuard(t *testing.T) {
 func TestCloudManagerRefGuardMismatch(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath + "/500": executionReplies("building")})
-	guard := f.cm.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "")
-	_, err := f.cm.AwaitExecution(context.Background(), f.client, *f.pipeline, cloudmanager.Execution{ID: "500"}, pkg.AwaitOptions{
-		Until: pkg.ExecutionUntil{Mode: pkg.UntilFinished}, Timeout: time.Minute, Watch: guard.Watch,
+	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "")
+	_, err := f.manager.AwaitExecution(context.Background(), f.client, *f.pipeline, cm.Execution{ID: "500"}, cm.AwaitOptions{
+		Until: cm.ExecutionUntil{Mode: cm.UntilFinished}, Timeout: time.Minute, Watch: guard.Watch,
 	})
-	assert.Equal(t, pkg.ExitStatusFailed, exitStatus(err))
+	assert.Equal(t, cm.ExitStatusFailed, exitStatus(err))
 	assert.ErrorContains(t, err, "builds 'main' instead of the requested 'release/1.2'")
 }
 
@@ -518,12 +518,12 @@ func TestCloudManagerRefGuardMismatchKeepsOthersChange(t *testing.T) {
 		"PATCH " + cmPipelinePath:         {{file: "program/1/pipeline/10"}},
 		"GET " + cmExecutionPath + "/500": executionReplies("building-release"),
 	})
-	guard := f.cm.NewRefGuard(context.Background(), f.client, *f.pipeline, "feature", "main")
-	execution, err := f.cm.AwaitExecution(context.Background(), f.client, *f.pipeline, cloudmanager.Execution{ID: "500"}, pkg.AwaitOptions{
-		Until: pkg.ExecutionUntil{Mode: pkg.UntilFinished}, Timeout: time.Minute, Watch: guard.Watch,
+	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "feature", "main")
+	execution, err := f.manager.AwaitExecution(context.Background(), f.client, *f.pipeline, cm.Execution{ID: "500"}, cm.AwaitOptions{
+		Until: cm.ExecutionUntil{Mode: cm.UntilFinished}, Timeout: time.Minute, Watch: guard.Watch,
 	})
 	guard.Finish(execution)
-	assert.Equal(t, pkg.ExitStatusFailed, exitStatus(err))
+	assert.Equal(t, cm.ExitStatusFailed, exitStatus(err))
 	assert.False(t, guard.Restored())
 	assert.Zero(t, f.fake.count("PATCH "+cmPipelinePath), "someone else set the ref meanwhile; restoring would undo it")
 }
@@ -531,8 +531,8 @@ func TestCloudManagerRefGuardMismatchKeepsOthersChange(t *testing.T) {
 func TestCloudManagerRefGuardNotRestoredBeforeBuild(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"PATCH " + cmPipelinePath: {{file: "program/1/pipeline/10"}}})
-	guard := f.cm.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
-	notStarted := cloudmanager.Execution{ID: "500", Status: "RUNNING"}
+	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
+	notStarted := cm.Execution{ID: "500", Status: "RUNNING"}
 	require.NoError(t, guard.Watch(notStarted))
 	guard.Finish(&notStarted)
 	assert.False(t, guard.Restored(), "restoring before the build took the code would build the previous ref")
@@ -554,7 +554,7 @@ func TestCloudManagerAwaitEnvironmentTimeout(t *testing.T) {
 	t.Parallel()
 	fake := newFakeCloudManager(t, nil)
 	environment, err := fake.aem(t).CloudManager().AwaitEnvironment(context.Background(), "", "", 20*time.Millisecond)
-	assert.Equal(t, pkg.ExitStatusTimeout, exitStatus(err))
+	assert.Equal(t, cm.ExitStatusTimeout, exitStatus(err))
 	assert.Equal(t, "hibernated", environment.Status)
 }
 
@@ -565,50 +565,50 @@ func TestCloudManagerAwaitEnvironmentSurvivesPassingFailures(t *testing.T) {
 		"GET /api/program/1/environments": {unavailable, unavailable, unavailable, unavailable, {file: "program/1/environments"}},
 	})
 	_, err := fake.aem(t).CloudManager().AwaitEnvironment(context.Background(), "", "", 300*time.Millisecond)
-	assert.Equal(t, pkg.ExitStatusTimeout, exitStatus(err), "a failure before the first read is waited out too")
+	assert.Equal(t, cm.ExitStatusTimeout, exitStatus(err), "a failure before the first read is waited out too")
 	assert.Greater(t, fake.count("GET /api/program/1/environments"), 4)
 
 	_, err = fake.aem(t).CloudManager().AwaitEnvironment(context.Background(), "", "missing", time.Minute)
 	assert.ErrorContains(t, err, "missing", "an environment that does not exist is not waited for")
-	assert.NotEqual(t, pkg.ExitStatusTimeout, exitStatus(err))
+	assert.NotEqual(t, cm.ExitStatusTimeout, exitStatus(err))
 }
 
 func TestParseExecutionUntil(t *testing.T) {
 	t.Parallel()
-	valid := map[string]pkg.ExecutionUntil{
-		"finished":                          {Mode: pkg.UntilFinished},
-		"waiting":                           {Mode: pkg.UntilWaiting},
-		"step=approval":                     {Mode: pkg.UntilStep, Action: "approval"},
-		"step-finished=deploy:stage":        {Mode: pkg.UntilStepFinished, Action: "deploy", EnvironmentType: "stage"},
-		"deploy-command=detach:dispatcher1": {Mode: pkg.UntilDeployCommand, CommandType: "detach", CommandInstance: "dispatcher1"},
+	valid := map[string]cm.ExecutionUntil{
+		"finished":                          {Mode: cm.UntilFinished},
+		"waiting":                           {Mode: cm.UntilWaiting},
+		"step=approval":                     {Mode: cm.UntilStep, Action: "approval"},
+		"step-finished=deploy:stage":        {Mode: cm.UntilStepFinished, Action: "deploy", EnvironmentType: "stage"},
+		"deploy-command=detach:dispatcher1": {Mode: cm.UntilDeployCommand, CommandType: "detach", CommandInstance: "dispatcher1"},
 	}
 	for value, expected := range valid {
-		until, err := pkg.ParseExecutionUntil(value)
+		until, err := cm.ParseExecutionUntil(value)
 		require.NoError(t, err, value)
 		assert.Equal(t, expected, until)
 		assert.Equal(t, value, until.String())
 	}
 	for _, value := range []string{"", "done", "finished=x", "step=", "step=:stage", "deploy-command=detach", "deploy-command=:x"} {
-		_, err := pkg.ParseExecutionUntil(value)
+		_, err := cm.ParseExecutionUntil(value)
 		assert.Error(t, err, value)
 	}
 }
 
-func inMemoryExecution(status string, steps ...cloudmanager.StepState) cloudmanager.Execution {
-	execution := cloudmanager.Execution{ID: "500", Status: status}
+func inMemoryExecution(status string, steps ...cm.StepState) cm.Execution {
+	execution := cm.Execution{ID: "500", Status: status}
 	execution.Embedded.StepStates = steps
 	return execution
 }
 
-func builtExecution() cloudmanager.Execution {
-	return inMemoryExecution("RUNNING", cloudmanager.StepState{Action: "build", Status: "FINISHED", Branch: "release/1.2"})
+func builtExecution() cm.Execution {
+	return inMemoryExecution("RUNNING", cm.StepState{Action: "build", Status: "FINISHED", Branch: "release/1.2"})
 }
 
 func TestCloudManagerRefGuardRestoresAfterInterruption(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"PATCH " + cmPipelinePath: {{file: "program/1/pipeline/10"}}})
 	ctx, cancel := context.WithCancel(context.Background())
-	guard := f.cm.NewRefGuard(ctx, f.client, *f.pipeline, "release/1.2", "main")
+	guard := f.manager.NewRefGuard(ctx, f.client, *f.pipeline, "release/1.2", "main")
 	cancel() // the CI job was cancelled
 	execution := builtExecution()
 	guard.Finish(&execution)
@@ -621,8 +621,8 @@ func TestCloudManagerRefGuardFinishReadsAgain(t *testing.T) {
 		"PATCH " + cmPipelinePath:         {{file: "program/1/pipeline/10"}},
 		"GET " + cmExecutionPath + "/500": executionReplies("deploying-release"),
 	})
-	guard := f.cm.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
-	lastRead := inMemoryExecution("RUNNING", cloudmanager.StepState{Action: "build", Status: "RUNNING"})
+	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
+	lastRead := inMemoryExecution("RUNNING", cm.StepState{Action: "build", Status: "RUNNING"})
 	guard.Finish(&lastRead)
 	assert.True(t, guard.Restored(), "the build may have finished since the last read")
 }
@@ -630,7 +630,7 @@ func TestCloudManagerRefGuardFinishReadsAgain(t *testing.T) {
 func TestCloudManagerRefGuardRetriesFailedRestore(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"PATCH " + cmPipelinePath: {{status: http.StatusConflict}, {file: "program/1/pipeline/10"}}})
-	guard := f.cm.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
+	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
 	execution := builtExecution()
 	require.NoError(t, guard.Watch(execution))
 	assert.False(t, guard.Restored())
@@ -642,7 +642,7 @@ func TestCloudManagerRefGuardRetriesFailedRestore(t *testing.T) {
 func TestCloudManagerRefGuardKeepsChangeAfterBuild(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"GET " + cmPipelinePath: {{file: "program/1/pipeline/10-changed"}}})
-	guard := f.cm.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
+	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
 	execution := builtExecution()
 	require.NoError(t, guard.Watch(execution))
 	guard.Finish(&execution)
@@ -655,11 +655,11 @@ func TestCloudManagerRunRestoreTarget(t *testing.T) {
 	replies := func() map[string][]cmReply {
 		return map[string][]cmReply{"GET " + cmExecutionPath: {{file: "execution/building-release"}}}
 	}
-	run, err := newCMFixture(t, replies()).run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyAttachOwn, RefRestore: "main"})
+	run, err := newCMFixture(t, replies()).run(cm.RunOptions{Ref: "release/1.2", IfBusy: cm.IfBusyAttachOwn, RefRestore: "main"})
 	require.NoError(t, err)
 	assert.Equal(t, "main", run.RestoreRef, "a retried job that attaches still knows where to restore when told")
 
-	run, err = newCMFixture(t, replies()).run(pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyAttachOwn, RefRestore: pkg.RefRestorePrevious})
+	run, err = newCMFixture(t, replies()).run(cm.RunOptions{Ref: "release/1.2", IfBusy: cm.IfBusyAttachOwn, RefRestore: cm.RefRestorePrevious})
 	require.NoError(t, err)
 	assert.Empty(t, run.RestoreRef, "an attached run did not change the ref, so it does not know the previous one")
 }
@@ -668,8 +668,8 @@ func TestCloudManagerRunRefNeedsBuild(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: idle()})
 	pipeline := *f.pipeline
-	pipeline.Phases = lo.Filter(pipeline.Phases, func(phase cloudmanager.PipelinePhase, _ int) bool { return phase.Type != cloudmanager.PhaseBuild })
-	_, err := f.cm.RunPipeline(context.Background(), f.client, pipeline, pkg.RunOptions{Ref: "release/1.2", IfBusy: pkg.IfBusyFail})
+	pipeline.Phases = lo.Filter(pipeline.Phases, func(phase cm.PipelinePhase, _ int) bool { return phase.Type != cm.PhaseBuild })
+	_, err := f.manager.RunPipeline(context.Background(), f.client, pipeline, cm.RunOptions{Ref: "release/1.2", IfBusy: cm.IfBusyFail})
 	assert.ErrorContains(t, err, "builds no code from git")
 	assert.Zero(t, f.fake.count("PATCH "+cmPipelinePath))
 	assert.Zero(t, f.fake.count("PUT "+cmExecutionPath))
@@ -681,7 +681,7 @@ func TestCloudManagerRunStartWithoutExecution(t *testing.T) {
 		"GET " + cmExecutionPath: {{status: http.StatusNotFound}, {file: "execution/not-started"}},
 		"PUT " + cmExecutionPath: {{status: http.StatusCreated, body: "{}"}},
 	})
-	run, err := f.run(pkg.RunOptions{IfBusy: pkg.IfBusyFail})
+	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail})
 	require.NoError(t, err, "an answer naming no execution is treated as lost, and the running one is read instead")
 	assert.Equal(t, "500", run.Execution.ID)
 	assert.Equal(t, 1, f.fake.count("PUT "+cmExecutionPath))
@@ -690,19 +690,19 @@ func TestCloudManagerRunStartWithoutExecution(t *testing.T) {
 func TestCloudManagerAwaitCancelledByStep(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, nil)
-	for name, execution := range map[string]cloudmanager.Execution{
-		"step first":      inMemoryExecution("RUNNING", cloudmanager.StepState{Action: "deploy", EnvironmentType: "prod", Status: "CANCELLED"}),
-		"execution first": inMemoryExecution("CANCELLING", cloudmanager.StepState{Action: "deploy", EnvironmentType: "prod", Status: "FAILED"}),
+	for name, execution := range map[string]cm.Execution{
+		"step first":      inMemoryExecution("RUNNING", cm.StepState{Action: "deploy", EnvironmentType: "prod", Status: "CANCELLED"}),
+		"execution first": inMemoryExecution("CANCELLING", cm.StepState{Action: "deploy", EnvironmentType: "prod", Status: "FAILED"}),
 	} {
 		_, err := f.await(t, execution, "step-finished=deploy:prod", time.Minute)
-		assert.Equal(t, pkg.ExitStatusCancelled, exitStatus(err), "%s: a cancellation is told as such whichever status the read caught first", name)
+		assert.Equal(t, cm.ExitStatusCancelled, exitStatus(err), "%s: a cancellation is told as such whichever status the read caught first", name)
 	}
 }
 
 func TestCloudManagerAwaitStepPassedBefore(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, nil)
-	approved := inMemoryExecution("RUNNING", cloudmanager.StepState{Action: "approval", EnvironmentType: "prod", Status: "FINISHED"})
+	approved := inMemoryExecution("RUNNING", cm.StepState{Action: "approval", EnvironmentType: "prod", Status: "FINISHED"})
 	_, err := f.await(t, approved, "step=approval:prod", time.Minute)
 	assert.NoError(t, err, "a retried job awaiting an approval already given goes on")
 }
@@ -717,10 +717,10 @@ func TestCloudManagerAwaitStopsOnTokenFailure(t *testing.T) {
 	client, err := aem.CloudManager().Client()
 	require.NoError(t, err)
 	started := time.Now()
-	_, err = aem.CloudManager().AwaitExecution(context.Background(), client, cloudmanager.Pipeline{Links: cloudmanager.Links{"http://ns.adobe.com/adobecloud/rel/execution/id": {Href: cmExecutionPath + "/{executionId}", Templated: true}}},
-		inMemoryExecution("RUNNING"), pkg.AwaitOptions{Until: pkg.ExecutionUntil{Mode: pkg.UntilFinished}, Timeout: 30 * time.Second})
-	assert.ErrorIs(t, err, cloudmanager.ErrToken)
-	assert.NotEqual(t, pkg.ExitStatusTimeout, exitStatus(err), "credentials that are refused will not pass")
+	_, err = aem.CloudManager().AwaitExecution(context.Background(), client, cm.Pipeline{Links: cm.Links{"http://ns.adobe.com/adobecloud/rel/execution/id": {Href: cmExecutionPath + "/{executionId}", Templated: true}}},
+		inMemoryExecution("RUNNING"), cm.AwaitOptions{Until: cm.ExecutionUntil{Mode: cm.UntilFinished}, Timeout: 30 * time.Second})
+	assert.ErrorIs(t, err, cm.ErrToken)
+	assert.NotEqual(t, cm.ExitStatusTimeout, exitStatus(err), "credentials that are refused will not pass")
 	assert.Less(t, time.Since(started), 10*time.Second)
 }
 

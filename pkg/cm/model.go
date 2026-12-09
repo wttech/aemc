@@ -1,4 +1,4 @@
-package cloudmanager
+package cm
 
 import (
 	"encoding/json"

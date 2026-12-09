@@ -38,20 +38,20 @@ func liveCloudManager(t *testing.T) *pkg.CloudManager {
 
 func TestCloudManagerLiveRead(t *testing.T) {
 	t.Parallel()
-	cm := liveCloudManager(t)
+	manager := liveCloudManager(t)
 	ctx := context.Background()
 
-	programs, err := cm.Programs(context.Background())
+	programs, err := manager.Programs(context.Background())
 	require.NoError(t, err)
 	assert.NotEmpty(t, programs)
 
-	client, program, err := cm.FindProgram(context.Background(), "")
+	client, program, err := manager.FindProgram(context.Background(), "")
 	require.NoError(t, err)
 	environments, err := client.Environments(ctx, *program)
 	require.NoError(t, err)
 	assert.NotEmpty(t, environments)
 
-	_, _, pipeline, err := cm.FindPipeline(context.Background(), "", "")
+	_, _, pipeline, err := manager.FindPipeline(context.Background(), "", "")
 	require.NoError(t, err)
 	executions, err := client.Executions(ctx, *pipeline)
 	require.NoError(t, err)

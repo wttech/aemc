@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/wttech/aemc/pkg"
 	"github.com/wttech/aemc/pkg/cfg"
+	"github.com/wttech/aemc/pkg/cm"
 	"github.com/wttech/aemc/pkg/common"
 	"github.com/wttech/aemc/pkg/common/fmtx"
 	"github.com/wttech/aemc/pkg/common/pathx"
@@ -34,19 +35,19 @@ const (
 	OutputInstance = "instance"
 )
 
-// Output statuses; an error carrying its own status (pkg.ExitStatusError) adds more, each with its exit code.
+// Output statuses; an error carrying its own status (cm.ExitStatusError) adds more, each with its exit code.
 const (
 	StatusOk    = "ok"
 	StatusError = "error"
 )
 
 var exitCodes = map[string]int{
-	StatusOk:                0,
-	StatusError:             1,
-	pkg.ExitStatusFailed:    2,
-	pkg.ExitStatusCancelled: 3,
-	pkg.ExitStatusTimeout:   4,
-	pkg.ExitStatusBusy:      5,
+	StatusOk:               0,
+	StatusError:            1,
+	cm.ExitStatusFailed:    2,
+	cm.ExitStatusCancelled: 3,
+	cm.ExitStatusTimeout:   4,
+	cm.ExitStatusBusy:      5,
 }
 
 type CLI struct {
@@ -406,7 +407,7 @@ func (c *CLI) Fail(msg string) {
 
 func (c *CLI) Error(err error) {
 	c.Fail(fmt.Sprintf("%s", err))
-	var statusErr pkg.ExitStatusError
+	var statusErr cm.ExitStatusError
 	if errors.As(err, &statusErr) {
 		c.outputResponse.Status = statusErr.ExitStatus()
 	}

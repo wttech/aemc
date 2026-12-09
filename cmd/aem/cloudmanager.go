@@ -12,8 +12,7 @@ import (
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
-	"github.com/wttech/aemc/pkg"
-	"github.com/wttech/aemc/pkg/cloudmanager"
+	"github.com/wttech/aemc/pkg/cm"
 )
 
 func (c *CLI) cloudManagerCmd() *cobra.Command {
@@ -205,8 +204,8 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			refRestore, _ := cmd.Flags().GetString("ref-restore")
 			await, _ := cmd.Flags().GetBool("await")
 			ifBusy, _ := cmd.Flags().GetString("if-busy")
-			if !lo.Contains(pkg.IfBusyValues(), ifBusy) {
-				c.Error(fmt.Errorf("flag 'if-busy' must be one of: %s", strings.Join(pkg.IfBusyValues(), ", ")))
+			if !lo.Contains(cm.IfBusyValues(), ifBusy) {
+				c.Error(fmt.Errorf("flag 'if-busy' must be one of: %s", strings.Join(cm.IfBusyValues(), ", ")))
 				return
 			}
 			if refRestore != "" && (ref == "" || !await) {
@@ -219,13 +218,13 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			}
 			ctx, stop := interruptible()
 			defer stop()
-			cm := c.aem.CloudManager()
-			client, program, pipeline, err := cm.FindPipeline(ctx, "", "")
+			manager := c.aem.CloudManager()
+			client, program, pipeline, err := manager.FindPipeline(ctx, "", "")
 			if err != nil {
 				c.Error(err)
 				return
 			}
-			run, err := cm.RunPipeline(ctx, client, *pipeline, pkg.RunOptions{Ref: ref, IfBusy: ifBusy, RefRestore: refRestore})
+			run, err := manager.RunPipeline(ctx, client, *pipeline, cm.RunOptions{Ref: ref, IfBusy: ifBusy, RefRestore: refRestore})
 			if run.PreviousRef != "" {
 				c.SetOutput("previousRef", run.PreviousRef)
 			}
@@ -239,13 +238,13 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			execution := run.Execution
 			c.executionURL(*program, *execution)
 			if await {
-				opts := pkg.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")}
-				var guard *pkg.RefGuard
+				opts := cm.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")}
+				var guard *cm.RefGuard
 				if ref != "" {
-					guard = cm.NewRefGuard(ctx, client, *pipeline, ref, run.RestoreRef)
+					guard = manager.NewRefGuard(ctx, client, *pipeline, ref, run.RestoreRef)
 					opts.Watch = guard.Watch
 				}
-				execution, err = cm.AwaitExecution(ctx, client, *pipeline, *execution, opts)
+				execution, err = manager.AwaitExecution(ctx, client, *pipeline, *execution, opts)
 				if guard != nil {
 					guard.Finish(execution)
 					if refRestore != "" {
@@ -263,9 +262,9 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 	}
 	cmd.Flags().String("ref", "", "Branch or tag to build")
 	cmd.Flags().String("ref-restore", "", "Point the pipeline back at a ref once the build has taken the code (needs '--ref' and '--await'); alone, at the ref this run changed, with '=<ref>' at that ref, also when a retried job did not change it")
-	cmd.Flags().Lookup("ref-restore").NoOptDefVal = pkg.RefRestorePrevious
+	cmd.Flags().Lookup("ref-restore").NoOptDefVal = cm.RefRestorePrevious
 	cmd.Flags().Bool("await", false, "Wait for the execution (see '--until')")
-	cmd.Flags().String("if-busy", pkg.IfBusyFail, fmt.Sprintf("What to do when the pipeline already runs: %s", strings.Join(pkg.IfBusyValues(), ", ")))
+	cmd.Flags().String("if-busy", cm.IfBusyFail, fmt.Sprintf("What to do when the pipeline already runs: %s", strings.Join(cm.IfBusyValues(), ", ")))
 	c.executionAwaitFlags(cmd)
 	return cmd
 }
@@ -336,7 +335,7 @@ func (c *CLI) cmExecutionCmd() *cobra.Command {
 				return
 			}
 			c.executionURL(*program, *execution)
-			opts := pkg.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")}
+			opts := cm.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")}
 			execution, err := c.aem.CloudManager().AwaitExecution(ctx, client, *pipeline, *execution, opts)
 			if c.executionOutput(execution, err) {
 				return
@@ -359,24 +358,24 @@ func (c *CLI) executionSelectFlags(cmd *cobra.Command) {
 }
 
 func (c *CLI) executionAwaitFlags(cmd *cobra.Command) {
-	cmd.Flags().String("until", pkg.UntilFinished, "What to wait for: finished, waiting, step=<action>[:<environmentType>], step-finished=<action>[:<environmentType>], deploy-command=<type>:<instance>")
+	cmd.Flags().String("until", cm.UntilFinished, "What to wait for: finished, waiting, step=<action>[:<environmentType>], step-finished=<action>[:<environmentType>], deploy-command=<type>:<instance>")
 	cmd.Flags().Duration("timeout", 0, "How long to wait (default 'cm.execution.timeout')")
 }
 
 // selectedExecution reads the execution named by '--execution', or the current one with '--current' (nil when the pipeline is idle,
 // unless waitStart is given and an execution starts within it).
-func (c *CLI) selectedExecution(ctx context.Context, cmd *cobra.Command, waitStart time.Duration) (*cloudmanager.Client, *cloudmanager.Program, *cloudmanager.Pipeline, *cloudmanager.Execution, bool) {
-	cm := c.aem.CloudManager()
-	client, program, pipeline, err := cm.FindPipeline(ctx, "", "")
+func (c *CLI) selectedExecution(ctx context.Context, cmd *cobra.Command, waitStart time.Duration) (*cm.Client, *cm.Program, *cm.Pipeline, *cm.Execution, bool) {
+	manager := c.aem.CloudManager()
+	client, program, pipeline, err := manager.FindPipeline(ctx, "", "")
 	if err != nil {
 		c.Error(err)
 		return nil, nil, nil, nil, false
 	}
-	var execution *cloudmanager.Execution
+	var execution *cm.Execution
 	if id, _ := cmd.Flags().GetString("execution"); id != "" {
 		execution, err = client.Execution(ctx, *pipeline, id)
 	} else if execution, err = client.CurrentExecution(ctx, *pipeline); err == nil && execution == nil && waitStart > 0 {
-		execution, err = cm.AwaitStart(ctx, client, *pipeline, waitStart)
+		execution, err = manager.AwaitStart(ctx, client, *pipeline, waitStart)
 	}
 	if err != nil {
 		c.Error(err)
@@ -385,9 +384,9 @@ func (c *CLI) selectedExecution(ctx context.Context, cmd *cobra.Command, waitSta
 	return client, program, pipeline, execution, true
 }
 
-func (c *CLI) executionUntil(cmd *cobra.Command) (pkg.ExecutionUntil, bool) {
+func (c *CLI) executionUntil(cmd *cobra.Command) (cm.ExecutionUntil, bool) {
 	value, _ := cmd.Flags().GetString("until")
-	until, err := pkg.ParseExecutionUntil(value)
+	until, err := cm.ParseExecutionUntil(value)
 	if err != nil {
 		c.Error(err)
 		return until, false
@@ -396,7 +395,7 @@ func (c *CLI) executionUntil(cmd *cobra.Command) (pkg.ExecutionUntil, bool) {
 }
 
 // executionURL logs and outputs where the execution is seen in Cloud Manager, so a person can follow it there.
-func (c *CLI) executionURL(program cloudmanager.Program, execution cloudmanager.Execution) {
+func (c *CLI) executionURL(program cm.Program, execution cm.Execution) {
 	if url := c.aem.CloudManager().ExecutionURL(program, execution); url != "" {
 		c.SetOutput("url", url)
 		log.Infof("execution '%s' > see %s", execution.ID, url)
@@ -404,7 +403,7 @@ func (c *CLI) executionURL(program cloudmanager.Program, execution cloudmanager.
 }
 
 // executionOutput sets the execution and its steps, also when awaiting it failed; it tells whether there was an error.
-func (c *CLI) executionOutput(execution *cloudmanager.Execution, err error) bool {
+func (c *CLI) executionOutput(execution *cm.Execution, err error) bool {
 	if execution != nil {
 		c.SetOutput("execution", execution)
 		c.SetOutput("steps", execution.Steps())

@@ -1,4 +1,4 @@
-package pkg
+package cm
 
 import (
 	"context"
@@ -9,7 +9,6 @@ import (
 
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
-	"github.com/wttech/aemc/pkg/cloudmanager"
 )
 
 // What 'pipeline run' does when the pipeline already runs an execution.
@@ -39,38 +38,35 @@ type RunOptions struct {
 
 // PipelineRun is the outcome of starting a pipeline.
 type PipelineRun struct {
-	Execution   *cloudmanager.Execution
+	Execution   *Execution
 	Started     bool   // false when attached to an execution that was already running
 	PreviousRef string // the ref the build phases had before Ref changed it
 	RestoreRef  string // the ref to point the pipeline back at after the build; empty when there is nothing to restore
 	RefRestored bool   // the ref was put back at once, as the start did not happen
 }
 
-// RefMismatchError tells that an execution builds another ref than requested, e.g. when someone changed the pipeline at the same moment.
-type RefMismatchError struct {
-	ExecutionID string
-	Requested   string
-	Built       string
+// Runner starts pipelines with one credential.
+type Runner struct {
+	Client *Client
+	// Identity is the IMS user the credential acts as, as Cloud Manager records it in 'execution.user'; empty when unknown.
+	Identity string
+	// StartSkew is how much earlier than a start whose answer was lost the running execution may be created to be taken as its own.
+	StartSkew time.Duration
 }
 
-func (e *RefMismatchError) Error() string {
-	return fmt.Sprintf("execution '%s' builds '%s' instead of the requested '%s'; the pipeline was changed at the same time, check it in Cloud Manager", e.ExecutionID, e.Built, e.Requested)
-}
-
-func (e *RefMismatchError) ExitStatus() string { return ExitStatusFailed }
-
-// RunPipeline starts a pipeline, or attaches to its running execution as opts.IfBusy says.
+// Run starts a pipeline, or attaches to its running execution as opts.IfBusy says.
 // Starting is not repeatable, so when the answer to the start is lost, the running execution is read instead:
 // one these credentials started a moment ago is taken as this run's own.
-func (cm *CloudManager) RunPipeline(ctx context.Context, client *cloudmanager.Client, pipeline cloudmanager.Pipeline, opts RunOptions) (PipelineRun, error) {
+func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (PipelineRun, error) {
+	client := r.Client
 	run := PipelineRun{}
-	identity := cm.Identity()
+	identity := r.Identity
 	current, err := client.CurrentExecution(ctx, pipeline)
 	if err != nil {
 		return run, err
 	}
 	if current != nil {
-		attached, err := cm.whenBusy(pipeline, *current, opts, identity)
+		attached, err := whenBusy(pipeline, *current, opts, identity)
 		if err == nil {
 			attached.RestoreRef = restoreTarget(pipeline, opts, "")
 		}
@@ -100,23 +96,23 @@ func (cm *CloudManager) RunPipeline(ctx context.Context, client *cloudmanager.Cl
 	switch {
 	case err == nil:
 		log.Infof("pipeline '%s' > started execution '%s'", pipeline.Name, execution.ID)
-	case errors.Is(err, cloudmanager.ErrBusy):
+	case errors.Is(err, ErrBusy):
 		// started by someone else in the meantime
 		current, readErr := client.CurrentExecution(ctx, pipeline)
 		if readErr != nil || current == nil {
-			return cm.notStarted(ctx, client, pipeline, run, opts, &PipelineBusyError{Pipeline: pipeline.Name})
+			return notStarted(ctx, client, pipeline, run, opts, &PipelineBusyError{Pipeline: pipeline.Name})
 		}
-		attached, busyErr := cm.whenBusy(pipeline, *current, opts, identity)
+		attached, busyErr := whenBusy(pipeline, *current, opts, identity)
 		attached.PreviousRef, attached.RestoreRef = run.PreviousRef, run.RestoreRef
 		if busyErr != nil {
-			return cm.notStarted(ctx, client, pipeline, attached, opts, busyErr)
+			return notStarted(ctx, client, pipeline, attached, opts, busyErr)
 		}
 		return attached, nil
-	case cloudmanager.Permanent(err) || cloudmanager.TokenFailure(err):
+	case Permanent(err) || TokenFailure(err):
 		// refused, or not sent at all as no access token was obtained
-		return cm.notStarted(ctx, client, pipeline, run, opts, err)
+		return notStarted(ctx, client, pipeline, run, opts, err)
 	default:
-		execution = cm.adoptLostStart(ctx, client, pipeline, requested, identity)
+		execution = r.adoptLostStart(ctx, pipeline, requested)
 		if execution == nil {
 			return run, fmt.Errorf("cannot tell whether pipeline '%s' started: %w; check with 'aem cloudmanager execution read --current' before running it again", pipeline.Name, err)
 		}
@@ -129,11 +125,11 @@ func (cm *CloudManager) RunPipeline(ctx context.Context, client *cloudmanager.Cl
 
 // notStarted ends a run whose start surely did not happen; with a ref to restore, the pipeline is pointed back at it at once,
 // as no build of this run will take the requested ref.
-func (cm *CloudManager) notStarted(ctx context.Context, client *cloudmanager.Client, pipeline cloudmanager.Pipeline, run PipelineRun, opts RunOptions, err error) (PipelineRun, error) {
+func notStarted(ctx context.Context, client *Client, pipeline Pipeline, run PipelineRun, opts RunOptions, err error) (PipelineRun, error) {
 	if run.PreviousRef == "" || run.RestoreRef == "" {
 		return run, err
 	}
-	restored, restoreErr := cm.restoreRef(ctx, client, pipeline, opts.Ref, run.RestoreRef)
+	restored, restoreErr := restoreRef(ctx, client, pipeline, opts.Ref, run.RestoreRef)
 	if restoreErr != nil {
 		log.Errorf("pipeline '%s' > cannot restore ref '%s': %s; restore it with 'aem cloudmanager pipeline run --ref %s' or in Cloud Manager", pipeline.Name, run.RestoreRef, restoreErr, run.RestoreRef)
 	}
@@ -142,7 +138,7 @@ func (cm *CloudManager) notStarted(ctx context.Context, client *cloudmanager.Cli
 }
 
 // restoreTarget resolves which ref to point the pipeline back at after the run; empty when there is nothing to restore.
-func restoreTarget(pipeline cloudmanager.Pipeline, opts RunOptions, previousRef string) string {
+func restoreTarget(pipeline Pipeline, opts RunOptions, previousRef string) string {
 	switch opts.RefRestore {
 	case "":
 		return ""
@@ -161,10 +157,10 @@ func restoreTarget(pipeline cloudmanager.Pipeline, opts RunOptions, previousRef 
 
 // restoreRef points the pipeline back at 'to' only while it is still at 'from', so a change someone else made meanwhile stays.
 // It goes on after an interruption, as leaving the pipeline at a temporary ref would make later runs build it.
-func (cm *CloudManager) restoreRef(ctx context.Context, client *cloudmanager.Client, pipeline cloudmanager.Pipeline, from, to string) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cm.callBudget())
+func restoreRef(ctx context.Context, client *Client, pipeline Pipeline, from, to string) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), client.CallBudget())
 	defer cancel()
-	current, err := cloudmanager.Read[cloudmanager.Pipeline](ctx, client, pipeline.Links)
+	current, err := Read[Pipeline](ctx, client, pipeline.Links)
 	if err != nil {
 		return false, err
 	}
@@ -179,14 +175,8 @@ func (cm *CloudManager) restoreRef(ctx context.Context, client *cloudmanager.Cli
 	return true, nil
 }
 
-// callBudget is how long one API call may take with its retries.
-func (cm *CloudManager) callBudget() time.Duration {
-	cv := cm.aem.config.Values()
-	return cv.GetDuration("cm.api.timeout")*time.Duration(cv.GetInt("cm.api.retries")+1) + cv.GetDuration("cm.api.retry_max_wait")*time.Duration(cv.GetInt("cm.api.retries"))
-}
-
 // whenBusy attaches to the running execution or refuses, as opts.IfBusy says.
-func (cm *CloudManager) whenBusy(pipeline cloudmanager.Pipeline, current cloudmanager.Execution, opts RunOptions, identity string) (PipelineRun, error) {
+func whenBusy(pipeline Pipeline, current Execution, opts RunOptions, identity string) (PipelineRun, error) {
 	refuse := func(reason string) (PipelineRun, error) {
 		return PipelineRun{}, &PipelineBusyError{Pipeline: pipeline.Name, Execution: &current, Reason: reason}
 	}
@@ -209,121 +199,23 @@ func (cm *CloudManager) whenBusy(pipeline cloudmanager.Pipeline, current cloudma
 }
 
 // adoptLostStart finds the execution a start whose answer was lost has begun: running, started by these credentials, not before the start.
-func (cm *CloudManager) adoptLostStart(ctx context.Context, client *cloudmanager.Client, pipeline cloudmanager.Pipeline, requested time.Time, identity string) *cloudmanager.Execution {
-	current, err := client.CurrentExecution(ctx, pipeline)
-	if err != nil || current == nil || !ownExecution(*current, identity) {
+func (r Runner) adoptLostStart(ctx context.Context, pipeline Pipeline, requested time.Time) *Execution {
+	current, err := r.Client.CurrentExecution(ctx, pipeline)
+	if err != nil || current == nil || !ownExecution(*current, r.Identity) {
 		return nil
 	}
-	skew := cm.aem.config.Values().GetDuration("cm.execution.start_skew")
-	if created := current.CreatedTime(); created.IsZero() || created.Before(requested.Add(-skew)) {
+	if created := current.CreatedTime(); created.IsZero() || created.Before(requested.Add(-r.StartSkew)) {
 		return nil
 	}
 	return current
 }
 
 // ownExecution tells whether these credentials started the execution; never when their identity is unknown.
-func ownExecution(execution cloudmanager.Execution, identity string) bool {
+func ownExecution(execution Execution, identity string) bool {
 	return identity != "" && strings.EqualFold(execution.User, identity)
 }
 
 // buildingRef is the ref an execution builds: as its build step tells, else as the pipeline is set up now.
-func buildingRef(execution cloudmanager.Execution, pipeline cloudmanager.Pipeline) string {
+func buildingRef(execution Execution, pipeline Pipeline) string {
 	return lo.CoalesceOrEmpty(execution.Branch(), pipeline.Ref())
-}
-
-// RefGuard checks that an awaited execution builds the requested ref and, when asked, points the pipeline back at another ref
-// once the build step has taken the code, not earlier, as the build reads the pipeline's ref when it starts.
-type RefGuard struct {
-	cm        *CloudManager
-	ctx       context.Context
-	client    *cloudmanager.Client
-	pipeline  cloudmanager.Pipeline
-	ref       string
-	restoreTo string
-	checked   bool
-	settled   bool // restored, or left on purpose
-	restored  bool
-	failure   error
-}
-
-// NewRefGuard guards ref; with restoreTo non-empty, the pipeline is pointed back at it after the build.
-func (cm *CloudManager) NewRefGuard(ctx context.Context, client *cloudmanager.Client, pipeline cloudmanager.Pipeline, ref, restoreTo string) *RefGuard {
-	return &RefGuard{cm: cm, ctx: ctx, client: client, pipeline: pipeline, ref: ref, restoreTo: restoreTo, settled: restoreTo == ""}
-}
-
-// Watch is an AwaitOptions.Watch.
-func (g *RefGuard) Watch(execution cloudmanager.Execution) error {
-	if !g.checked {
-		if built := execution.Branch(); built != "" {
-			g.checked = true
-			if built != g.ref {
-				if !g.settled {
-					// someone else changed the pipeline at the same moment; restoring would undo their change
-					log.Warnf("pipeline '%s' > ref not restored to '%s', as it was changed to '%s' by someone else meanwhile", g.pipeline.Name, g.restoreTo, built)
-					g.settled = true
-				}
-				return &RefMismatchError{ExecutionID: execution.ID, Requested: g.ref, Built: built}
-			}
-		}
-	}
-	if g.built(execution) {
-		g.restore()
-	}
-	return nil
-}
-
-// Finish restores the ref when the build has taken the code, reading the execution once more, as the build may have
-// finished since the last read; otherwise it says how to restore the ref later. It works also after an interruption.
-func (g *RefGuard) Finish(execution *cloudmanager.Execution) {
-	if g.settled {
-		return
-	}
-	if execution == nil || !g.built(*execution) {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(g.ctx), g.cm.callBudget())
-		defer cancel()
-		if execution != nil {
-			if refreshed, err := g.client.Execution(ctx, g.pipeline, execution.ID); err == nil {
-				execution = refreshed
-			}
-		}
-	}
-	if execution != nil && g.built(*execution) {
-		g.restore()
-	}
-	if g.settled {
-		return
-	}
-	if g.failure != nil {
-		log.Errorf("pipeline '%s' > cannot restore ref '%s': %s; restore it with 'aem cloudmanager pipeline run --ref %s' or in Cloud Manager", g.pipeline.Name, g.restoreTo, g.failure, g.restoreTo)
-		return
-	}
-	log.Warnf("pipeline '%s' > ref not restored to '%s', as the build has not taken the code yet; restore it later with 'aem cloudmanager pipeline run --ref %s' or in Cloud Manager", g.pipeline.Name, g.restoreTo, g.restoreTo)
-}
-
-// Restored tells whether the ref was put back.
-func (g *RefGuard) Restored() bool { return g.restored }
-
-func (g *RefGuard) built(execution cloudmanager.Execution) bool {
-	statuses := g.cm.statuses()
-	if lo.Contains(statuses.terminal, execution.Status) {
-		return true
-	}
-	build, ok := lo.Find(execution.Steps(), func(step cloudmanager.StepState) bool { return step.Action == cloudmanager.ActionBuild })
-	return ok && (lo.Contains(statuses.stepSuccess, build.Status) || lo.Contains(statuses.stepFailure, build.Status))
-}
-
-// restore tries to put the ref back; a failure is kept and tried again on the next read and in Finish.
-func (g *RefGuard) restore() {
-	if g.settled {
-		return
-	}
-	restored, err := g.cm.restoreRef(g.ctx, g.client, g.pipeline, g.ref, g.restoreTo)
-	if err != nil {
-		if g.failure == nil {
-			log.Warnf("pipeline '%s' > cannot restore ref '%s' yet, trying again: %s", g.pipeline.Name, g.restoreTo, err)
-		}
-		g.failure = err
-		return
-	}
-	g.settled, g.restored, g.failure = true, restored, nil
 }

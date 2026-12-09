@@ -25,8 +25,17 @@ type ExecutionSettings struct {
 	Status    Statuses
 }
 
+// StatusNotStarted is the status of an execution or step that has not begun; Cloud Manager may also give an empty status
+// while a step settles.
+const StatusNotStarted = "NOT_STARTED"
+
+// NotStarted tells whether a status says that an execution or step has not begun.
+func NotStarted(status string) bool {
+	return status == "" || status == StatusNotStarted
+}
+
 func (s Statuses) known() []string {
-	return append(append([]string{"NOT_STARTED", "RUNNING", "CANCELLING", "ROLLING_BACK"}, s.Terminal...), s.StepWaiting...)
+	return append(append([]string{StatusNotStarted, "RUNNING", "CANCELLING", "ROLLING_BACK"}, s.Terminal...), s.StepWaiting...)
 }
 
 // AwaitOptions say what an execution is awaited for and how long.
@@ -91,7 +100,7 @@ func AwaitExecution(ctx context.Context, client *Client, pipeline Pipeline, exec
 // StepRunning tells whether the step of the given ID has started and not ended yet.
 func (s Statuses) StepRunning(execution Execution, stepID string) bool {
 	step, ok := lo.Find(execution.Steps(), func(step StepState) bool { return step.ID == stepID })
-	if !ok || step.Status == "" || step.Status == "NOT_STARTED" {
+	if !ok || NotStarted(step.Status) {
 		return ok && !s.over(execution)
 	}
 	return !lo.Contains(s.StepSuccess, step.Status) && !lo.Contains(s.StepFailure, step.Status) && !s.over(execution)
@@ -269,7 +278,7 @@ func deployCommandPassed(execution Execution, until ExecutionUntil, stepSuccess 
 
 func executionProgress(execution Execution) string {
 	running, ok := lo.Find(execution.Steps(), func(step StepState) bool {
-		return step.Status != "NOT_STARTED" && step.Status != "FINISHED"
+		return step.Status != StatusNotStarted && step.Status != "FINISHED"
 	})
 	if !ok {
 		return fmt.Sprintf("status '%s'", execution.Status)

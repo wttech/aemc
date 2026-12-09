@@ -234,7 +234,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			if !ok {
 				return
 			}
-			run, err := manager.RunPipeline(ctx, client, *pipeline, cm.RunOptions{Ref: ref, IfBusy: ifBusy, RefRestore: refRestore})
+			run, err := manager.RunPipeline(ctx, client, *pipeline, cm.RunOptions{Ref: ref, IfBusy: ifBusy, RefRestore: refRestore, CancelTimeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")})
 			if run.PreviousRef != "" {
 				c.SetOutput("previousRef", run.PreviousRef)
 			}
@@ -402,22 +402,25 @@ func (c *CLI) cmExecutionStepCmd() *cobra.Command {
 				c.Error(err)
 				return
 			}
-			out, closeOut, err := logTarget(file)
+			out, finish, err := logTarget(file)
 			if err != nil {
 				c.Error(err)
 				return
 			}
-			defer closeOut()
 			manager := c.aem.CloudManager()
 			reader := manager.LogReader()
 			if follow {
-				err = reader.Follow(ctx, address, out, func(ctx context.Context) (bool, error) {
+				var copied int64
+				copied, err = reader.Follow(ctx, func(ctx context.Context) (string, error) { return client.StepLogURL(ctx, *step, name) }, out, func(ctx context.Context) (bool, error) {
 					return manager.StepRunning(ctx, client, *pipeline, *execution, *step)
 				})
+				if err == nil && copied == 0 {
+					log.Warnf("step '%s' > its log is empty", step.Label())
+				}
 			} else {
 				err = reader.Download(ctx, address, out)
 			}
-			if err != nil {
+			if err = finish(err); err != nil {
 				c.Error(err)
 				return
 			}
@@ -464,7 +467,7 @@ func (c *CLI) cmExecutionSummaryCmd() *cobra.Command {
 		Use:   "summary",
 		Short: "Write a Markdown summary of an execution, e.g. for a CI job summary",
 		Long: "Write a Markdown summary of an execution: its steps and their quality-gate metrics.\n" +
-			"For a GitHub Actions job summary, use '--file \"$GITHUB_STEP_SUMMARY\"'.",
+			"The summary is appended to '--file', e.g. '--file \"$GITHUB_STEP_SUMMARY\"' for a GitHub Actions job summary.",
 		Run: func(cmd *cobra.Command, args []string) {
 			file, _ := cmd.Flags().GetString("file")
 			report, ok := c.executionReport(cmd)
@@ -474,7 +477,7 @@ func (c *CLI) cmExecutionSummaryCmd() *cobra.Command {
 			markdown := report.Markdown()
 			if file == "" {
 				c.SetOutput("summary", markdown)
-			} else if err := os.WriteFile(file, []byte(markdown), 0o644); err != nil {
+			} else if err := appendFile(file, markdown); err != nil {
 				c.Error(fmt.Errorf("cannot write summary to '%s': %w", file, err))
 				return
 			}
@@ -482,7 +485,7 @@ func (c *CLI) cmExecutionSummaryCmd() *cobra.Command {
 		},
 	}
 	c.executionSelectFlags(cmd)
-	cmd.Flags().String("file", "", "File to write the summary to, else it is in the output field 'summary'")
+	cmd.Flags().String("file", "", "File to append the summary to, else it is in the output field 'summary'")
 	return cmd
 }
 
@@ -559,6 +562,19 @@ func (c *CLI) selectedStep(ctx context.Context, cmd *cobra.Command) (*cm.Client,
 	return client, program, pipeline, execution, step, true
 }
 
+// appendFile appends text to a file, creating it when missing.
+func appendFile(file, text string) error {
+	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(text)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
 // failedStepLog logs the end of the failed step's log; a log that cannot be read is only mentioned, as the failure is reported anyway.
 func (c *CLI) failedStepLog(ctx context.Context, client *cm.Client, err error) {
 	step, tail, logErr := c.aem.CloudManager().FailedStepLog(ctx, client, err)
@@ -571,16 +587,29 @@ func (c *CLI) failedStepLog(ctx context.Context, client *cm.Client, err error) {
 	}
 }
 
-// logTarget is the file to write a log to, else the standard output.
-func logTarget(file string) (io.Writer, func(), error) {
+// logTarget is the file to write a log to, else the standard output. The file appears only when the log was read
+// completely, so a failed read leaves no partial file behind; finish takes the read's error and returns the final one.
+func logTarget(file string) (io.Writer, func(error) error, error) {
 	if file == "" {
-		return os.Stdout, func() {}, nil
+		return os.Stdout, func(err error) error { return err }, nil
 	}
-	f, err := os.Create(file)
+	part := file + ".part"
+	f, err := os.Create(part)
 	if err != nil {
-		return nil, nil, fmt.Errorf("cannot create log file '%s': %w", file, err)
+		return nil, nil, fmt.Errorf("cannot create log file '%s': %w", part, err)
 	}
-	return f, func() { _ = f.Close() }, nil
+	return f, func(err error) error {
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+		if err == nil {
+			err = os.Rename(part, file)
+		}
+		if err != nil {
+			_ = os.Remove(part)
+		}
+		return err
+	}, nil
 }
 
 func (c *CLI) cmExecutionDecisionCmd(decision string) *cobra.Command {
@@ -633,7 +662,14 @@ func (c *CLI) cmExecutionDecisionCmd(decision string) *cobra.Command {
 				return
 			}
 			c.executionURL(*program, *execution)
-			decided, err := c.aem.CloudManager().Decide(ctx, client, *pipeline, *execution, opts)
+			manager := c.aem.CloudManager()
+			var decided cm.StepDecided
+			var err error
+			if decision == cm.DecisionCancel && opts.Step == nil && opts.Body == nil {
+				decided, err = manager.CancelExecution(ctx, client, *pipeline, *execution, c.durationFlag(cmd, "timeout", "cm.execution.cancel_timeout"))
+			} else {
+				decided, err = manager.Decide(ctx, client, *pipeline, *execution, opts)
+			}
 			if decided.Step != nil {
 				c.SetOutput("step", decided.Step)
 			}
@@ -647,6 +683,8 @@ func (c *CLI) cmExecutionDecisionCmd(decision string) *cobra.Command {
 	cmd.Flags().String("step", "", "Step expected to be decided: <action>[:<environmentType>], e.g. 'approval' or 'deploy:prod'")
 	if decision == cm.DecisionAdvance {
 		cmd.Flags().Bool("override-metrics", false, "Override the failed important metrics of a waiting quality gate")
+	} else {
+		cmd.Flags().Duration("timeout", 0, "Without '--step', how long to wait for a step to run when none does yet (default 'cm.execution.cancel_timeout')")
 	}
 	return cmd
 }
@@ -655,7 +693,7 @@ func decisionMessage(pipeline string, decided cm.StepDecided, decision string) s
 	if decided.Step == nil {
 		return fmt.Sprintf("pipeline '%s' execution '%s' is %s", pipeline, decided.Execution.ID, decided.Execution.Status)
 	}
-	verb := lo.Ternary(decision == cm.DecisionAdvance, "advanced", "cancelled")
+	verb := cm.Decided(decision)
 	if !decided.Changed {
 		return fmt.Sprintf("pipeline '%s' execution '%s' step '%s' is %s, nothing %s", pipeline, decided.Execution.ID, decided.Step.Label(), decided.Step.Status, verb)
 	}
@@ -680,6 +718,10 @@ func (c *CLI) executionAwaitFlags(cmd *cobra.Command) {
 func (c *CLI) autoAdvance(ctx context.Context, cmd *cobra.Command, client *cm.Client, pipeline cm.Pipeline, until cm.ExecutionUntil) (func(cm.Execution) error, bool) {
 	values, _ := cmd.Flags().GetStringSlice("auto-advance")
 	if len(values) == 0 {
+		if cmd.Flags().Changed("override-metrics") {
+			c.Error(fmt.Errorf("flag 'override-metrics' needs '--auto-advance' of a quality gate"))
+			return nil, false
+		}
 		return nil, true
 	}
 	steps := make([]cm.StepSelector, 0, len(values))

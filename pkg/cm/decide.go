@@ -2,8 +2,10 @@ package cm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
@@ -64,6 +66,8 @@ type DecideOptions struct {
 	// Step asserts which step is decided; without it, the waiting step is advanced or the current step is cancelled.
 	// A repeated call can tell that its decision was already made only when it names the step.
 	Step *StepSelector
+	// StepID decides the step of this ID, as read before; it takes precedence over Step.
+	StepID string
 	// OverrideMetrics allows advancing a quality gate by overriding its failed important metrics.
 	OverrideMetrics bool
 	// Body replaces the body aemc derives from the step's action, for an Adobe change before an aemc release.
@@ -96,27 +100,27 @@ func Decide(ctx context.Context, client *Client, statuses Statuses, pipeline Pip
 	}
 	sendErr := client.putStep(ctx, *step, rel, body)
 	if sendErr == nil {
-		log.Infof("execution '%s' > step '%s' %s", execution.ID, step.Label(), decided(opts.Decision))
+		log.Infof("execution '%s' > step '%s' %s", execution.ID, step.Label(), Decided(opts.Decision))
 		result.Changed = true
+		if refreshed, again := readAgain(ctx, client, pipeline, execution, step.ID); again != nil {
+			result.Execution, result.Step = *refreshed, again
+		}
 		return result, nil
 	}
 	if TokenFailure(sendErr) {
 		return result, sendErr
 	}
 	// the answer may be lost, or the step was decided by someone else meanwhile: the execution tells
-	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), client.CallBudget())
-	defer cancel()
-	refreshed, readErr := client.Execution(readCtx, pipeline, execution.ID)
-	if readErr != nil {
-		return result, fmt.Errorf("cannot tell whether step '%s' was %s: %w; check with 'aem cloudmanager execution read --execution %s'", step.Label(), decided(opts.Decision), sendErr, execution.ID)
+	refreshed, again := readAgain(ctx, client, pipeline, execution, step.ID)
+	if refreshed == nil {
+		return result, &DecisionUnknownError{Step: step.Label(), Decision: opts.Decision, ExecutionID: execution.ID, Cause: sendErr}
 	}
 	result.Execution = *refreshed
-	again, found := lo.Find(refreshed.Steps(), func(s StepState) bool { return s.ID == step.ID })
-	if !found {
+	if again == nil {
 		return result, sendErr
 	}
-	result.Step = &again
-	settled, err := statuses.settled(*refreshed, &again, opts.Decision)
+	result.Step = again
+	settled, err := statuses.settledAfterSending(*refreshed, again, opts.Decision)
 	if err != nil {
 		return result, err
 	}
@@ -128,8 +132,58 @@ func Decide(ctx context.Context, client *Client, statuses Statuses, pipeline Pip
 	return result, nil
 }
 
+// readAgain reads the execution and its step once more, also after an interruption; nils when it cannot be read.
+func readAgain(ctx context.Context, client *Client, pipeline Pipeline, execution Execution, stepID string) (*Execution, *StepState) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), client.CallBudget())
+	defer cancel()
+	refreshed, err := client.Execution(ctx, pipeline, execution.ID)
+	if err != nil {
+		return nil, nil
+	}
+	step, found := lo.Find(refreshed.Steps(), func(s StepState) bool { return s.ID == stepID })
+	if !found {
+		return refreshed, nil
+	}
+	return refreshed, &step
+}
+
+// CancelExecution cancels the current step of an execution. When no step runs yet, e.g. right after the start or between
+// two steps, it reads the execution again until one does or the timeout passes.
+func CancelExecution(ctx context.Context, client *Client, settings ExecutionSettings, pipeline Pipeline, execution Execution, timeout time.Duration) (StepDecided, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		decided, err := Decide(ctx, client, settings.Status, pipeline, execution, DecideOptions{Decision: DecisionCancel})
+		var notRunning *StepNotRunningError
+		if !errors.As(err, &notRunning) || !time.Now().Before(deadline) {
+			return decided, err
+		}
+		log.Infof("execution '%s' > no step runs to cancel yet, trying again", execution.ID)
+		if err := pause(ctx, min(settings.Interval, time.Until(deadline))); err != nil {
+			return decided, &AwaitInterruptedError{ExecutionID: execution.ID}
+		}
+		readCtx, cancel := readContext(ctx, deadline, client.RequestTimeout())
+		refreshed, readErr := client.Execution(readCtx, pipeline, execution.ID)
+		cancel()
+		switch {
+		case readErr == nil:
+			execution = *refreshed
+		case ctx.Err() != nil:
+			return decided, &AwaitInterruptedError{ExecutionID: execution.ID}
+		case !Transient(readErr):
+			return decided, readErr
+		}
+	}
+}
+
 // decisionStep finds the step to decide: the selected one, else the waiting one (advance) or the current one (cancel).
 func (s Statuses) decisionStep(execution Execution, opts DecideOptions) (*StepState, error) {
+	if opts.StepID != "" {
+		step, found := lo.Find(execution.Steps(), func(step StepState) bool { return step.ID == opts.StepID })
+		if !found {
+			return nil, fmt.Errorf("execution '%s' has no step of ID '%s'", execution.ID, opts.StepID)
+		}
+		return &step, nil
+	}
 	if opts.Step != nil {
 		return FindStep(execution, *opts.Step)
 	}
@@ -141,7 +195,7 @@ func (s Statuses) decisionStep(execution Execution, opts DecideOptions) (*StepSt
 			return !lo.Contains(s.StepSuccess, step.Status) && !lo.Contains(s.StepFailure, step.Status)
 		})
 		if !ok {
-			return nil, fmt.Errorf("execution '%s' (%s) runs no step to cancel at this moment; try again", execution.ID, execution.Status)
+			return nil, &StepNotRunningError{ExecutionID: execution.ID}
 		}
 		return &step, nil
 	}
@@ -165,7 +219,7 @@ func (s Statuses) settled(execution Execution, step *StepState, decision string)
 	status := step.Status
 	waiting := lo.Contains(s.StepWaiting, status)
 	stopped := lo.Contains(s.StepFailure, status) || lo.Contains(s.StepCancelled, status)
-	notStarted := status == "" || status == "NOT_STARTED"
+	notStarted := NotStarted(status)
 	switch {
 	case decision == DecisionCancel && (s.over(execution) || stopped):
 		log.Infof("execution '%s' > nothing to cancel, it is '%s' and step '%s' is '%s'", execution.ID, execution.Status, step.Label(), status)
@@ -174,8 +228,11 @@ func (s Statuses) settled(execution Execution, step *StepState, decision string)
 		return false, nil
 	case decision == DecisionAdvance && (stopped || s.over(execution) && !lo.Contains(s.StepSuccess, status)):
 		return false, s.endedError(execution, step, ExecutionUntil{})
-	case notStarted:
-		return false, fmt.Errorf("step '%s' of execution '%s' does not %s yet; await it with '--until step=%s' first", step.Label(), execution.ID, lo.Ternary(decision == DecisionAdvance, "wait", "run"), step.Label())
+	case decision == DecisionCancel && notStarted:
+		return false, &StepNotRunningError{ExecutionID: execution.ID, Step: step.Label()}
+	case decision == DecisionAdvance && (notStarted || !lo.Contains(s.StepSuccess, status) && !waitsFirst(step.Action)):
+		// a quality gate or a deployment runs before it waits, so running tells nothing about a decision
+		return false, fmt.Errorf("step '%s' of execution '%s' does not wait yet (status '%s'); await it with '--until step=%s' first", step.Label(), execution.ID, status, step.Label())
 	case decision == DecisionAdvance:
 		log.Infof("execution '%s' > step '%s' was already advanced, it is '%s'", execution.ID, step.Label(), status)
 		return true, nil
@@ -184,6 +241,24 @@ func (s Statuses) settled(execution Execution, step *StepState, decision string)
 	default: // a running step is cancelled
 		return false, nil
 	}
+}
+
+// settledAfterSending judges a step that was waiting when the decision was sent: one that no longer waits was advanced,
+// whatever its action, by this request or by someone else.
+func (s Statuses) settledAfterSending(execution Execution, step *StepState, decision string) (bool, error) {
+	status := step.Status
+	left := !lo.Contains(s.StepWaiting, status) && !NotStarted(status)
+	stopped := lo.Contains(s.StepFailure, status) || lo.Contains(s.StepCancelled, status) || s.over(execution) && !lo.Contains(s.StepSuccess, status)
+	if decision == DecisionAdvance && left && !stopped {
+		log.Infof("execution '%s' > step '%s' was advanced, it is '%s'", execution.ID, step.Label(), status)
+		return true, nil
+	}
+	return s.settled(execution, step, decision)
+}
+
+// waitsFirst tells whether a step of the action waits before it does anything, so once it runs, it was advanced.
+func waitsFirst(action string) bool {
+	return action == ActionApproval || action == ActionManaged || action == ActionSchedule
 }
 
 // over tells whether the execution has ended or is being cancelled.
@@ -228,12 +303,16 @@ func decisionRequest(ctx context.Context, client *Client, statuses Statuses, ste
 	}
 	blocking := lo.Filter(metrics.Metrics, func(m Metric, _ int) bool { return m.Blocking() })
 	if !opts.OverrideMetrics {
+		if len(blocking) == 0 {
+			return "", nil, fmt.Errorf("step '%s' waits, though no important metric failed; add '--override-metrics' to let it go on", step.Label())
+		}
 		return "", nil, fmt.Errorf("step '%s' waits for its failed important metrics to be overridden: %s; add '--override-metrics' to override them", step.Label(), metricLabels(blocking))
 	}
 	return relAdvance, map[string]any{"metrics": lo.Map(blocking, func(m Metric, _ int) map[string]any { return m.overridden() })}, nil
 }
 
-func decided(decision string) string {
+// Decided is the past tense of a decision, for messages.
+func Decided(decision string) string {
 	return lo.Ternary(decision == DecisionAdvance, "advanced", "cancelled")
 }
 
@@ -242,9 +321,6 @@ func stepLabels(steps []StepState) string {
 }
 
 func metricLabels(metrics []Metric) string {
-	if len(metrics) == 0 {
-		return "none"
-	}
 	return strings.Join(lo.Map(metrics, func(m Metric, _ int) string {
 		return fmt.Sprintf("%s (%s %s %s)", m.KPI, m.ActualValue, lo.CoalesceOrEmpty(m.Comparator, "vs"), m.ExpectedValue)
 	}), ", ")

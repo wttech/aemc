@@ -22,22 +22,22 @@ type ExecutionReport struct {
 // Markdown is the report as a CI job summary, e.g. for '$GITHUB_STEP_SUMMARY'.
 func (r ExecutionReport) Markdown() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "### Pipeline '%s' execution %s: %s\n\n", r.Pipeline, r.Execution.ID, r.Execution.Status)
+	fmt.Fprintf(&b, "### Pipeline '%s' execution %s: %s\n\n", cell(r.Pipeline), r.Execution.ID, r.Execution.Status)
 	if r.URL != "" {
 		fmt.Fprintf(&b, "[See it in Cloud Manager](%s)\n\n", r.URL)
 	}
 	b.WriteString("| Step | Status | Started | Duration |\n|---|---|---|---|\n")
 	for _, step := range r.Execution.Steps() {
-		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", step.Label(), lo.CoalesceOrEmpty(step.Status, "-"), lo.CoalesceOrEmpty(step.StartedAt, "-"), lo.CoalesceOrEmpty(formatDuration(step.Duration()), "-"))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", cell(step.Label()), cell(lo.CoalesceOrEmpty(step.Status, "-")), cell(lo.CoalesceOrEmpty(step.StartedAt, "-")), lo.CoalesceOrEmpty(formatDuration(step.Duration()), "-"))
 	}
 	for _, step := range r.Execution.Steps() {
 		metrics := r.Metrics[step.ID]
 		if len(metrics) == 0 {
 			continue
 		}
-		fmt.Fprintf(&b, "\n#### Step '%s' metrics\n\n| Metric | Severity | Actual | Expected | Result |\n|---|---|---|---|---|\n", step.Label())
+		fmt.Fprintf(&b, "\n#### Step '%s' metrics\n\n| Metric | Severity | Actual | Expected | Result |\n|---|---|---|---|---|\n", cell(step.Label()))
 		for _, m := range metrics {
-			fmt.Fprintf(&b, "| %s | %s | %s | %s %s | %s |\n", m.KPI, m.Severity, m.ActualValue, m.Comparator, m.ExpectedValue, metricResult(m))
+			fmt.Fprintf(&b, "| %s | %s | %s | %s %s | %s |\n", cell(m.KPI), cell(m.Severity), cell(m.ActualValue.String()), cell(m.Comparator), cell(m.ExpectedValue.String()), metricResult(m))
 		}
 	}
 	return b.String()
@@ -46,14 +46,17 @@ func (r ExecutionReport) Markdown() string {
 // JUnit is the report as a JUnit XML test report, which CI systems show as tests: a test case per step and per metric.
 // A failed step, and a failed metric that is not informational nor overridden, is a failure; a step that did not run is skipped.
 func (r ExecutionReport) JUnit(statuses Statuses) ([]byte, error) {
-	suite := junitSuite{Name: fmt.Sprintf("Cloud Manager pipeline '%s' execution %s", r.Pipeline, r.Execution.ID), Timestamp: r.Execution.CreatedAt}
+	suite := junitSuite{Name: fmt.Sprintf("Cloud Manager pipeline '%s' execution %s", r.Pipeline, r.Execution.ID)}
+	if created := r.Execution.CreatedTime(); !created.IsZero() {
+		suite.Timestamp = created.UTC().Format("2006-01-02T15:04:05") // ISO 8601 without a zone, as the JUnit schema expects
+	}
 	class := "cloudmanager." + r.Pipeline
 	for _, step := range r.Execution.Steps() {
 		test := junitCase{Class: class, Name: step.Label(), Time: step.Duration().Seconds()}
 		switch {
 		case lo.Contains(statuses.StepFailure, step.Status):
 			test.Failure = &junitFailure{Message: fmt.Sprintf("step '%s' is '%s'", step.Label(), step.Status)}
-		case step.Status == "" || step.Status == "NOT_STARTED":
+		case NotStarted(step.Status):
 			test.Skipped = &junitSkipped{Message: "step did not run"}
 		}
 		suite.add(test)
@@ -70,6 +73,11 @@ func (r ExecutionReport) JUnit(statuses Statuses) ([]byte, error) {
 		return nil, err
 	}
 	return append([]byte(xml.Header), append(data, '\n')...), nil
+}
+
+// cell escapes a value for a Markdown table cell.
+func cell(value string) string {
+	return strings.NewReplacer("|", "\\|", "\n", " ").Replace(value)
 }
 
 func metricResult(m Metric) string {

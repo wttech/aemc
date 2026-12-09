@@ -152,9 +152,9 @@ func TestCloudManagerRunCancelsBusy(t *testing.T) {
 	t.Parallel()
 	cancel := "PUT " + cmStepPath("2") + "/cancel"
 	f := newCMFixture(t, map[string][]cmReply{
-		"GET " + cmExecutionPath:          append(executionReplies("building"), idle()...),
+		"GET " + cmExecutionPath:          append(executionReplies("building-other"), idle()...),
 		cancel:                            {{status: http.StatusAccepted}},
-		"GET " + cmExecutionPath + "/500": executionReplies("building", "cancelled"),
+		"GET " + cmExecutionPath + "/500": executionReplies("building-other", "cancelled"),
 		"PUT " + cmExecutionPath:          started(),
 	})
 
@@ -163,6 +163,12 @@ func TestCloudManagerRunCancelsBusy(t *testing.T) {
 	assert.True(t, run.Started)
 	assert.JSONEq(t, `{"cancel": true}`, f.fake.bodiesOf(cancel)[0])
 	assert.Equal(t, 2, f.fake.count("GET "+cmExecutionPath+"/500"), "the start waits until the cancelled execution has ended")
+
+	own := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: executionReplies("building")})
+	run, err = own.run(cm.RunOptions{IfBusy: cm.IfBusyCancel, Ref: "main"})
+	require.NoError(t, err)
+	assert.False(t, run.Started, "a repeated job follows what its first attempt started instead of cancelling it")
+	assert.Zero(t, own.fake.count(cancel))
 }
 
 func TestCloudManagerAutoAdvance(t *testing.T) {
@@ -187,4 +193,48 @@ func TestCloudManagerAutoAdvance(t *testing.T) {
 		_, err = f.manager.NewAutoAdvancer(ctx, f.client, *f.pipeline, []cm.StepSelector{*step(t, "approval")}, false, parsed)
 		assert.ErrorContains(t, err, "cannot be awaited", until)
 	}
+}
+
+func TestCloudManagerCancelWaitsForRunningStep(t *testing.T) {
+	t.Parallel()
+	cancel := "PUT " + cmStepPath("2") + "/cancel"
+	f := newCMFixture(t, map[string][]cmReply{
+		"GET " + cmExecutionPath + "/500": executionReplies("building"),
+		cancel:                            {{status: http.StatusAccepted}},
+	})
+
+	_, err := f.decide(t, "not-started", cm.DecideOptions{Decision: cm.DecisionCancel})
+	var notRunning *cm.StepNotRunningError
+	assert.ErrorAs(t, err, &notRunning, "no step runs right after the start")
+
+	decided, err := f.manager.CancelExecution(context.Background(), f.client, *f.pipeline, fixtureExecution(t, "not-started"), time.Minute)
+	require.NoError(t, err)
+	assert.True(t, decided.Changed)
+	assert.Equal(t, 1, f.fake.count(cancel), "the step is cancelled once it runs")
+}
+
+func TestCloudManagerAdvanceRunningStep(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, nil)
+
+	_, err := f.decide(t, "deploying", cm.DecideOptions{Decision: cm.DecisionAdvance, Step: step(t, "deploy:dev")})
+	assert.ErrorContains(t, err, "does not wait yet", "a deployment runs before it pauses, so running tells nothing about a decision")
+}
+
+func TestCloudManagerAutoAdvanceRetriesPassingFailure(t *testing.T) {
+	t.Parallel()
+	advance := "PUT " + cmStepPath("3") + "/advance"
+	f := newCMFixture(t, map[string][]cmReply{
+		advance:                           {{status: http.StatusBadGateway}, {status: http.StatusAccepted}},
+		"GET " + cmExecutionPath + "/500": executionReplies("approval-waiting", "approval-waiting", "finished"),
+	})
+	ctx := context.Background()
+	finished, _ := cm.ParseExecutionUntil("finished")
+	advancer, err := f.manager.NewAutoAdvancer(ctx, f.client, *f.pipeline, []cm.StepSelector{*step(t, "approval")}, false, finished)
+	require.NoError(t, err)
+
+	execution, err := f.manager.AwaitExecution(ctx, f.client, *f.pipeline, fixtureExecution(t, "approval-waiting"), cm.AwaitOptions{Until: finished, Timeout: time.Minute, Watch: advancer.Watch})
+	require.NoError(t, err, "a passing failure of the approval does not end the wait")
+	assert.Equal(t, "FINISHED", execution.Status)
+	assert.Equal(t, 2, f.fake.count(advance))
 }

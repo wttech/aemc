@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-resty/resty/v2"
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
 	"github.com/wttech/aemc/pkg/cm"
@@ -57,7 +58,7 @@ func (m *CloudManager) Client() (*cm.Client, error) {
 		RetryMaxWait: cv.GetDuration("cm.api.retry_max_wait"),
 		Debug:        cv.GetBool("cm.api.debug"),
 		RequestLog:   redactRequestLog,
-		ResponseLog:  redactResponseLog,
+		ResponseLog:  redactCloudManagerResponseLog,
 	}), nil
 }
 
@@ -331,6 +332,17 @@ func (m *CloudManager) StepRunning(ctx context.Context, client *cm.Client, pipel
 // ExecutionReport reads what CI shows of an execution: its steps and their quality-gate metrics.
 func (m *CloudManager) ExecutionReport(ctx context.Context, client *cm.Client, program cm.Program, pipeline cm.Pipeline, execution cm.Execution) cm.ExecutionReport {
 	return cm.NewExecutionReport(ctx, client, pipeline, execution, m.ExecutionURL(program, execution))
+}
+
+// redactCloudManagerResponseLog keeps the signed addresses of step logs out of the debug log, besides what every client hides.
+func redactCloudManagerResponseLog(log *resty.ResponseLog) error {
+	log.Body = cm.RedactSignedAddresses(log.Body)
+	return redactResponseLog(log)
+}
+
+// CancelExecution cancels the current step of an execution, waiting for a step to run when none does yet.
+func (m *CloudManager) CancelExecution(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, execution cm.Execution, timeout time.Duration) (cm.StepDecided, error) {
+	return cm.CancelExecution(ctx, client, m.ExecutionSettings(), pipeline, execution, timeout)
 }
 
 // AwaitStart polls a pipeline until it runs an execution.

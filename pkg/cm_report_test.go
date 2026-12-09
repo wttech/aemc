@@ -56,10 +56,9 @@ func TestCloudManagerStepLog(t *testing.T) {
 	step, err := cm.FindStep(execution, *step(t, "build"))
 	require.NoError(t, err)
 
-	address, err := f.client.StepLogURL(ctx, *step, "")
-	require.NoError(t, err)
 	var out bytes.Buffer
-	err = f.manager.LogReader().Follow(ctx, address, &out, func(ctx context.Context) (bool, error) {
+	address := func(ctx context.Context) (string, error) { return f.client.StepLogURL(ctx, *step, "") }
+	_, err = f.manager.LogReader().Follow(ctx, address, &out, func(ctx context.Context) (bool, error) {
 		return f.manager.StepRunning(ctx, f.client, *f.pipeline, execution, *step)
 	})
 	require.NoError(t, err)

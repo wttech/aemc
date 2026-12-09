@@ -2,9 +2,11 @@ package cm
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/samber/lo"
+	log "github.com/sirupsen/logrus"
 )
 
 // AutoAdvancer advances the waiting steps it selects while an execution is awaited, e.g. approvals of a pipeline whose
@@ -39,11 +41,17 @@ func (a *AutoAdvancer) Watch(execution Execution) error {
 		if a.advanced[step.ID] || !lo.Contains(a.statuses.StepWaiting, step.Status) || !lo.SomeBy(a.steps, func(s StepSelector) bool { return s.Matches(step) }) {
 			continue
 		}
-		selector := StepSelector{Action: step.Action, EnvironmentType: step.EnvironmentType}
-		if _, err := Decide(a.ctx, a.client, a.statuses, a.pipeline, execution, DecideOptions{Decision: DecisionAdvance, Step: &selector, OverrideMetrics: a.overrideMetrics}); err != nil {
-			return fmt.Errorf("cannot advance step '%s' automatically: %w", selector, err)
+		_, err := Decide(a.ctx, a.client, a.statuses, a.pipeline, execution, DecideOptions{Decision: DecisionAdvance, StepID: step.ID, OverrideMetrics: a.overrideMetrics})
+		var unknown *DecisionUnknownError
+		switch {
+		case err == nil:
+			a.advanced[step.ID] = true
+		case Transient(err) && !errors.As(err, &unknown):
+			// the step still waits, as read after the failure, so the next read tries again
+			log.Warnf("execution '%s' > cannot advance step '%s' automatically yet, trying again: %s", execution.ID, step.Label(), err)
+		default:
+			return fmt.Errorf("cannot advance step '%s' automatically: %w", step.Label(), err)
 		}
-		a.advanced[step.ID] = true
 	}
 	return nil
 }

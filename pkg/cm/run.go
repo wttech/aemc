@@ -19,7 +19,8 @@ const (
 	// IfBusyAttachOwn follows the running execution only when these credentials started it, so a repeated CI job picks up
 	// what its first attempt started and never someone else's run.
 	IfBusyAttachOwn = "attach-own"
-	// IfBusyCancel cancels the running execution, whoever started it, waits until it ends and starts a new one.
+	// IfBusyCancel cancels the running execution and starts a new one, once it has ended. An execution these credentials
+	// started that builds the requested ref is followed instead, so a repeated CI job does not cancel its first attempt.
 	IfBusyCancel = "cancel"
 )
 
@@ -38,6 +39,8 @@ type RunOptions struct {
 	IfBusy string
 	// RefRestore is the ref to point the pipeline back at after the run: RefRestorePrevious, a ref, or empty to keep Ref.
 	RefRestore string
+	// CancelTimeout bounds waiting for a cancelled execution to end with IfBusyCancel; zero means the execution timeout.
+	CancelTimeout time.Duration
 }
 
 // PipelineRun is the outcome of starting a pipeline.
@@ -71,7 +74,11 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 		return run, err
 	}
 	if current != nil && opts.IfBusy == IfBusyCancel {
-		if err := r.cancelRunning(ctx, pipeline, *current); err != nil {
+		if ownExecution(*current, identity) && (opts.Ref == "" || buildingRef(*current, pipeline) == opts.Ref) {
+			log.Infof("pipeline '%s' > execution '%s' was started by these credentials, so it is followed instead of cancelled", pipeline.Name, current.ID)
+			return PipelineRun{Execution: current, RestoreRef: restoreTarget(pipeline, opts, "")}, nil
+		}
+		if err := r.cancelRunning(ctx, pipeline, *current, lo.Ternary(opts.CancelTimeout > 0, opts.CancelTimeout, r.Settings.Timeout)); err != nil {
 			return run, err
 		}
 		current = nil
@@ -204,18 +211,21 @@ func whenBusy(pipeline Pipeline, current Execution, opts RunOptions, identity st
 		}
 		log.Infof("pipeline '%s' > attached to execution '%s' (%s, trigger %s, started by %s)", pipeline.Name, current.ID, current.Status, current.Trigger, lo.CoalesceOrEmpty(current.User, "unknown"))
 		return PipelineRun{Execution: &current}, nil
+	case IfBusyCancel:
+		return refuse("another execution was started right after the previous one was cancelled")
 	default:
 		return refuse("")
 	}
 }
 
 // cancelRunning cancels the running execution and waits until it ends, so the pipeline is free to start.
-func (r Runner) cancelRunning(ctx context.Context, pipeline Pipeline, current Execution) error {
+func (r Runner) cancelRunning(ctx context.Context, pipeline Pipeline, current Execution, timeout time.Duration) error {
 	log.Warnf("pipeline '%s' > cancelling execution '%s' (%s, started by %s) to start a new one", pipeline.Name, current.ID, current.Status, lo.CoalesceOrEmpty(current.User, current.Trigger))
-	if _, err := Decide(ctx, r.Client, r.Settings.Status, pipeline, current, DecideOptions{Decision: DecisionCancel}); err != nil {
+	deadline := time.Now().Add(timeout)
+	if _, err := CancelExecution(ctx, r.Client, r.Settings, pipeline, current, timeout); err != nil {
 		return fmt.Errorf("cannot cancel execution '%s' of pipeline '%s': %w", current.ID, pipeline.Name, err)
 	}
-	_, err := AwaitExecution(ctx, r.Client, pipeline, current, r.Settings, AwaitOptions{Until: ExecutionUntil{Mode: UntilFinished}, Timeout: r.Settings.Timeout})
+	_, err := AwaitExecution(ctx, r.Client, pipeline, current, r.Settings, AwaitOptions{Until: ExecutionUntil{Mode: UntilFinished}, Timeout: max(time.Until(deadline), 0)})
 	var ended *ExecutionEndedError
 	if err != nil && !errors.As(err, &ended) {
 		return fmt.Errorf("cannot await the cancelled execution '%s' of pipeline '%s': %w", current.ID, pipeline.Name, err)

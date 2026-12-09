@@ -76,6 +76,7 @@ func (c *Config) setDefaults() {
 	v.SetDefault("cm.execution.interval", time.Second*30)
 	v.SetDefault("cm.execution.timeout", time.Hour*2)
 	v.SetDefault("cm.execution.start_skew", time.Minute)
+	v.SetDefault("cm.execution.cancel_timeout", time.Minute*10)
 	v.SetDefault("cm.execution.status.terminal", []string{"FINISHED", "CANCELLED", "ERROR", "FAILED"})
 	v.SetDefault("cm.execution.status.success", []string{"FINISHED"})
 	v.SetDefault("cm.execution.status.cancelled", []string{"CANCELLED", "CANCELLING"})

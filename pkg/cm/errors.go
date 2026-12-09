@@ -104,3 +104,30 @@ func (e *RefMismatchError) Error() string {
 }
 
 func (e *RefMismatchError) ExitStatus() string { return ExitStatusFailed }
+
+// StepNotRunningError tells that no step runs to cancel yet, e.g. right after the start or between two steps.
+type StepNotRunningError struct {
+	ExecutionID string
+	Step        string // the named step, when one was named
+}
+
+func (e *StepNotRunningError) Error() string {
+	if e.Step != "" {
+		return fmt.Sprintf("step '%s' of execution '%s' does not run yet, so it cannot be cancelled", e.Step, e.ExecutionID)
+	}
+	return fmt.Sprintf("execution '%s' runs no step to cancel yet", e.ExecutionID)
+}
+
+// DecisionUnknownError tells that a decision was sent, but neither its answer nor the execution could be read to tell whether it arrived.
+type DecisionUnknownError struct {
+	Step        string
+	Decision    string
+	ExecutionID string
+	Cause       error
+}
+
+func (e *DecisionUnknownError) Error() string {
+	return fmt.Sprintf("cannot tell whether step '%s' was %s: %s; check with 'aem cloudmanager execution read --execution %s'", e.Step, Decided(e.Decision), e.Cause, e.ExecutionID)
+}
+
+func (e *DecisionUnknownError) Unwrap() error { return e.Cause }

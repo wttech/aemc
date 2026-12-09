@@ -26,8 +26,8 @@ func (c *CLI) cloudManagerCmd() *cobra.Command {
 	}
 	cv := c.config.Values()
 	for _, name := range []string{"program", "environment", "pipeline"} {
-		cmd.PersistentFlags().String(name, cv.GetString("cloudmanager."+name), fmt.Sprintf("Name or ID of the %s", name))
-		_ = cv.BindPFlag("cloudmanager."+name, cmd.PersistentFlags().Lookup(name))
+		cmd.PersistentFlags().String(name, cv.GetString("cm."+name), fmt.Sprintf("Name or ID of the %s", name))
+		_ = cv.BindPFlag("cm."+name, cmd.PersistentFlags().Lookup(name))
 	}
 	cmd.AddCommand(c.cmProgramCmd())
 	cmd.AddCommand(c.cmEnvironmentCmd())
@@ -113,11 +113,11 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 	awaitCmd := &cobra.Command{
 		Use:   "await",
 		Short: "Wait until the environment is ready",
-		Long:  "Wait until the environment has a status of 'cloudmanager.environment_status.ready'.",
+		Long:  "Wait until the environment has a status of 'cm.environment_status.ready'.",
 		Run: func(cmd *cobra.Command, args []string) {
 			ctx, stop := interruptible()
 			defer stop()
-			timeout := c.durationFlag(cmd, "timeout", "cloudmanager.environment_status.timeout")
+			timeout := c.durationFlag(cmd, "timeout", "cm.environment_status.timeout")
 			environment, err := c.aem.CloudManager().AwaitEnvironment(ctx, "", "", timeout)
 			if environment != nil {
 				c.SetOutput("environment", environment)
@@ -129,7 +129,7 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 			c.Ok(fmt.Sprintf("environment '%s' is %s", environment.Name, environment.Status))
 		},
 	}
-	awaitCmd.Flags().Duration("timeout", 0, "How long to wait (default 'cloudmanager.environment_status.timeout')")
+	awaitCmd.Flags().Duration("timeout", 0, "How long to wait (default 'cm.environment_status.timeout')")
 	cmd.AddCommand(awaitCmd)
 	return cmd
 }
@@ -239,7 +239,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			execution := run.Execution
 			c.executionURL(*program, *execution)
 			if await {
-				opts := pkg.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cloudmanager.execution.timeout")}
+				opts := pkg.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")}
 				var guard *pkg.RefGuard
 				if ref != "" {
 					guard = cm.NewRefGuard(ctx, client, *pipeline, ref, run.RestoreRef)
@@ -336,7 +336,7 @@ func (c *CLI) cmExecutionCmd() *cobra.Command {
 				return
 			}
 			c.executionURL(*program, *execution)
-			opts := pkg.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cloudmanager.execution.timeout")}
+			opts := pkg.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")}
 			execution, err := c.aem.CloudManager().AwaitExecution(ctx, client, *pipeline, *execution, opts)
 			if c.executionOutput(execution, err) {
 				return
@@ -360,7 +360,7 @@ func (c *CLI) executionSelectFlags(cmd *cobra.Command) {
 
 func (c *CLI) executionAwaitFlags(cmd *cobra.Command) {
 	cmd.Flags().String("until", pkg.UntilFinished, "What to wait for: finished, waiting, step=<action>[:<environmentType>], step-finished=<action>[:<environmentType>], deploy-command=<type>:<instance>")
-	cmd.Flags().Duration("timeout", 0, "How long to wait (default 'cloudmanager.execution.timeout')")
+	cmd.Flags().Duration("timeout", 0, "How long to wait (default 'cm.execution.timeout')")
 }
 
 // selectedExecution reads the execution named by '--execution', or the current one with '--current' (nil when the pipeline is idle,

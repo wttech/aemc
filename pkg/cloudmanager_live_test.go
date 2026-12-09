@@ -14,25 +14,25 @@ import (
 )
 
 // liveCloudManager reaches the real Cloud Manager with an OAuth Server-to-Server credential, as configured by
-// AEM_CLOUDMANAGER_CLIENT_ID, AEM_CLOUDMANAGER_CLIENT_SECRET, AEM_CLOUDMANAGER_ORG_ID, AEM_CLOUDMANAGER_PROGRAM and AEM_CLOUDMANAGER_PIPELINE.
+// AEM_CM_CLIENT_ID, AEM_CM_CLIENT_SECRET, AEM_CM_ORG_ID, AEM_CM_PROGRAM and AEM_CM_PIPELINE.
 // The tests only read: no pipeline is started.
 func liveCloudManager(t *testing.T) *pkg.CloudManager {
 	t.Helper()
 	credentials := map[string]any{"type": "oauth"}
-	for key, name := range map[string]string{"client_id": "AEM_CLOUDMANAGER_CLIENT_ID", "client_secret": "AEM_CLOUDMANAGER_CLIENT_SECRET", "org_id": "AEM_CLOUDMANAGER_ORG_ID"} {
+	for key, name := range map[string]string{"client_id": "AEM_CM_CLIENT_ID", "client_secret": "AEM_CM_CLIENT_SECRET", "org_id": "AEM_CM_ORG_ID"} {
 		value := os.Getenv(name)
 		if value == "" {
 			t.Fatalf("set %s", name)
 		}
 		credentials[key] = value
 	}
-	for _, name := range []string{"AEM_CLOUDMANAGER_PROGRAM", "AEM_CLOUDMANAGER_PIPELINE"} {
+	for _, name := range []string{"AEM_CM_PROGRAM", "AEM_CM_PIPELINE"} {
 		if os.Getenv(name) == "" {
 			t.Fatalf("set %s", name)
 		}
 	}
 	config := cfg.NewConfig()
-	config.Values().Set("cloudmanager.credentials", credentials)
+	config.Values().Set("cm.credentials", credentials)
 	return pkg.NewAEM(config).CloudManager()
 }
 

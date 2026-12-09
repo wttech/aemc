@@ -164,14 +164,14 @@ type executionStatuses struct {
 func (cm *CloudManager) statuses() executionStatuses {
 	cv := cm.aem.config.Values()
 	s := executionStatuses{
-		terminal:    cv.GetStringSlice("cloudmanager.execution.status.terminal"),
-		success:     cv.GetStringSlice("cloudmanager.execution.status.success"),
-		cancelled:   cv.GetStringSlice("cloudmanager.execution.status.cancelled"),
-		stepWaiting: cv.GetStringSlice("cloudmanager.step.status.waiting"),
-		stepSuccess: cv.GetStringSlice("cloudmanager.step.status.success"),
-		stepFailure: cv.GetStringSlice("cloudmanager.step.status.failure"),
+		terminal:    cv.GetStringSlice("cm.execution.status.terminal"),
+		success:     cv.GetStringSlice("cm.execution.status.success"),
+		cancelled:   cv.GetStringSlice("cm.execution.status.cancelled"),
+		stepWaiting: cv.GetStringSlice("cm.step.status.waiting"),
+		stepSuccess: cv.GetStringSlice("cm.step.status.success"),
+		stepFailure: cv.GetStringSlice("cm.step.status.failure"),
 
-		stepCancelled: cv.GetStringSlice("cloudmanager.step.status.cancelled"),
+		stepCancelled: cv.GetStringSlice("cm.step.status.cancelled"),
 	}
 	s.known = append(append([]string{"NOT_STARTED", "RUNNING", "CANCELLING", "ROLLING_BACK"}, s.terminal...), s.stepWaiting...)
 	return s
@@ -189,7 +189,7 @@ type AwaitOptions struct {
 // A failure to read that will repeat (e.g. 404) ends the wait at once; a passing one (network, 5xx) is retried until the timeout.
 // The execution is followed by its ID, so another execution of the same pipeline is never mistaken for it.
 func (cm *CloudManager) AwaitExecution(ctx context.Context, client *cloudmanager.Client, pipeline cloudmanager.Pipeline, execution cloudmanager.Execution, opts AwaitOptions) (*cloudmanager.Execution, error) {
-	interval := cm.aem.config.Values().GetDuration("cloudmanager.execution.interval")
+	interval := cm.aem.config.Values().GetDuration("cm.execution.interval")
 	statuses := cm.statuses()
 	deadline := time.Now().Add(opts.Timeout)
 	reported := ""
@@ -243,14 +243,14 @@ func (s executionStatuses) warnUnknown(execution cloudmanager.Execution, warned 
 		if status == "" || warned[status] || lo.Contains(s.known, status) || lo.Contains(s.stepSuccess, status) || lo.Contains(s.stepFailure, status) {
 			continue
 		}
-		log.Warnf("execution '%s' > unknown status '%s'; judged by 'cloudmanager.execution.status.*' and 'cloudmanager.step.status.*'", execution.ID, status)
+		log.Warnf("execution '%s' > unknown status '%s'; judged by 'cm.execution.status.*' and 'cm.step.status.*'", execution.ID, status)
 		warned[status] = true
 	}
 }
 
 // AwaitStart polls a pipeline until it runs an execution, e.g. one its git trigger starts after a push.
 func (cm *CloudManager) AwaitStart(ctx context.Context, client *cloudmanager.Client, pipeline cloudmanager.Pipeline, timeout time.Duration) (*cloudmanager.Execution, error) {
-	interval := cm.aem.config.Values().GetDuration("cloudmanager.execution.interval")
+	interval := cm.aem.config.Values().GetDuration("cm.execution.interval")
 	deadline := time.Now().Add(timeout)
 	log.Infof("pipeline '%s' > awaiting an execution to start", pipeline.Name)
 	var readErr error
@@ -284,7 +284,7 @@ func (cm *CloudManager) AwaitStart(ctx context.Context, client *cloudmanager.Cli
 // readContext bounds a read during a wait by the wait's deadline, so retries of the read do not stretch the wait;
 // a read near the deadline still gets the time of one request.
 func (cm *CloudManager) readContext(ctx context.Context, deadline time.Time) (context.Context, context.CancelFunc) {
-	if least := time.Now().Add(cm.aem.config.Values().GetDuration("cloudmanager.api.timeout")); least.After(deadline) {
+	if least := time.Now().Add(cm.aem.config.Values().GetDuration("cm.api.timeout")); least.After(deadline) {
 		deadline = least
 	}
 	return context.WithDeadline(ctx, deadline)
@@ -415,11 +415,11 @@ func executionProgress(execution cloudmanager.Execution) string {
 	return progress
 }
 
-// AwaitEnvironment polls an environment until its status is one of 'cloudmanager.environment_status.ready'.
+// AwaitEnvironment polls an environment until its status is one of 'cm.environment_status.ready'.
 func (cm *CloudManager) AwaitEnvironment(ctx context.Context, programRef, ref string, timeout time.Duration) (*cloudmanager.Environment, error) {
 	cv := cm.aem.config.Values()
-	ready := cv.GetStringSlice("cloudmanager.environment_status.ready")
-	interval := cv.GetDuration("cloudmanager.environment_status.interval")
+	ready := cv.GetStringSlice("cm.environment_status.ready")
+	interval := cv.GetDuration("cm.environment_status.interval")
 	deadline := time.Now().Add(timeout)
 	reported := ""
 	name := lo.CoalesceOrEmpty(ref, cm.Environment)

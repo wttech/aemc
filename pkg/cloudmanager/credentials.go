@@ -6,7 +6,7 @@ import (
 	"github.com/wttech/aemc/pkg/common/unionx"
 )
 
-// CredentialsType discriminates the Cloud Manager credentials union under 'cloudmanager.credentials.type'.
+// CredentialsType discriminates the Cloud Manager credentials union under 'cm.credentials.type'.
 type CredentialsType string
 
 const (

@@ -349,19 +349,67 @@ content:
     # Unused namespaces to be skipped, removed from cleaned file
     namespaces_skipped: true
 
-# Adobe Cloud Manager, see README, section Cloud Manager
-cloudmanager:
-  # OAuth Server-to-Server credential of an Adobe Developer Console project with the Cloud Manager API
+# Adobe Cloud Manager options ('aem cloudmanager', alias 'cm')
+cm:
+  # Credential of an Adobe Developer Console project with the Cloud Manager API
+  # a) 'oauth': OAuth Server-to-Server, with a product profile granting a Cloud Manager role (e.g. Deployment Manager to run pipelines)
+  # b) 'bearer': a ready access token ('token' or 'file', with 'client_id' and 'org_id'), e.g. from 'aio login'; never renewed
   credentials:
     type: oauth
-    client_id: ${AEM_CLOUDMANAGER_CLIENT_ID:-}
-    client_secret: ${AEM_CLOUDMANAGER_CLIENT_SECRET:-}
-    org_id: ${AEM_CLOUDMANAGER_ORG_ID:-}
+    client_id: ${AEM_CM_CLIENT_ID:-}
+    client_secret: ${AEM_CM_CLIENT_SECRET:-}
+    org_id: ${AEM_CM_ORG_ID:-}
+
   # Names or IDs used when a command gets no '--program', '--environment' or '--pipeline'
-  program: ${AEM_CLOUDMANAGER_PROGRAM:-}
-  environment: ${AEM_CLOUDMANAGER_ENVIRONMENT:-}
-  pipeline: ${AEM_CLOUDMANAGER_PIPELINE:-}
+  program: ${AEM_CM_PROGRAM:-}
+  environment: ${AEM_CM_ENVIRONMENT:-}
+  pipeline: ${AEM_CM_PIPELINE:-}
+
+  # Cloud Manager API
+  api:
+    entry_url: "https://cloudmanager.adobe.io/api/tenants"
+    # Namespace of Adobe's link relations
+    rel_prefix: "http://ns.adobe.com/adobecloud/rel/"
+    # Time limit of one request
+    timeout: 1m
+    # Repeating requests that failed in passing (network errors, 5xx, 429); a start is repeated only on 429 and 503
+    retries: 3
+    retry_wait: 2s
+    retry_max_wait: 30s
+    # Log requests and responses, with credentials redacted
+    debug: false
+
+  # Adobe IMS issuing OAuth Server-to-Server tokens
+  ims:
+    endpoint: "ims-na1.adobelogin.com"
+    scopes: ["openid", "AdobeID", "read_organizations", "additional_info.projectedProductContext", "read_pc.dma_aem_ams"]
+
+  # Link to an execution in Cloud Manager's web interface
+  ui:
+    execution_url: "https://experience.adobe.com/#/@{tenant}/cloud-manager/pipelineexecution.html/program/{program}/pipeline/{pipeline}/execution/{execution}"
+
   execution:
     # How often a running execution is read and how long it is awaited
     interval: 30s
     timeout: 2h
+    # When the answer to a start is lost, how much earlier than the start the running execution may be created to be taken as this run's
+    start_skew: 1m
+    # Statuses judging an execution, so a status Adobe adds is handled by configuration
+    status:
+      terminal: ["FINISHED", "CANCELLED", "ERROR", "FAILED"]
+      success: ["FINISHED"]
+      cancelled: ["CANCELLED", "CANCELLING"]
+
+  # Statuses judging a step of an execution
+  step:
+    status:
+      waiting: ["WAITING"]
+      success: ["FINISHED"]
+      failure: ["ERROR", "FAILED", "CANCELLED", "ROLLED_BACK", "INCOMPLETE"]
+      cancelled: ["CANCELLED"]
+
+  # Awaiting an environment, e.g. after waking it
+  environment_status:
+    ready: ["ready"]
+    interval: 30s
+    timeout: 1h

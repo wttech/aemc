@@ -129,16 +129,16 @@ func cmToken(t *testing.T) string {
 func (f *fakeCloudManager) aem(t *testing.T) *pkg.AEM {
 	config := cfg.NewConfig()
 	v := config.Values()
-	v.Set("cloudmanager.api.entry_url", f.server.URL+"/api/tenants")
-	v.Set("cloudmanager.api.retry_wait", time.Millisecond)
-	v.Set("cloudmanager.api.retry_max_wait", time.Millisecond)
-	v.Set("cloudmanager.credentials", map[string]any{"type": "bearer", "token": cmToken(t), "client_id": "test-client", "org_id": "ORG@AdobeOrg"})
-	v.Set("cloudmanager.program", "Acme")
-	v.Set("cloudmanager.pipeline", "Dev Deploy")
-	v.Set("cloudmanager.environment", "acme-stage")
-	v.Set("cloudmanager.execution.interval", time.Millisecond)
-	v.Set("cloudmanager.execution.start_skew", 24*time.Hour*365*10) // the fixtures were created long ago
-	v.Set("cloudmanager.environment_status.interval", time.Millisecond)
+	v.Set("cm.api.entry_url", f.server.URL+"/api/tenants")
+	v.Set("cm.api.retry_wait", time.Millisecond)
+	v.Set("cm.api.retry_max_wait", time.Millisecond)
+	v.Set("cm.credentials", map[string]any{"type": "bearer", "token": cmToken(t), "client_id": "test-client", "org_id": "ORG@AdobeOrg"})
+	v.Set("cm.program", "Acme")
+	v.Set("cm.pipeline", "Dev Deploy")
+	v.Set("cm.environment", "acme-stage")
+	v.Set("cm.execution.interval", time.Millisecond)
+	v.Set("cm.execution.start_skew", 24*time.Hour*365*10) // the fixtures were created long ago
+	v.Set("cm.environment_status.interval", time.Millisecond)
 	return pkg.NewAEM(config)
 }
 
@@ -712,8 +712,8 @@ func TestCloudManagerAwaitStopsOnTokenFailure(t *testing.T) {
 	fake := newFakeCloudManager(t, map[string][]cmReply{"POST /ims/token/v3": {{status: http.StatusUnauthorized, body: `{"error":"invalid_client"}`}}})
 	aem := fake.aem(t)
 	v := aem.Config().Values()
-	v.Set("cloudmanager.credentials", map[string]any{"type": "oauth", "client_id": "wrong", "client_secret": "wrong", "org_id": "ORG@AdobeOrg"})
-	v.Set("cloudmanager.ims.endpoint", fake.server.URL)
+	v.Set("cm.credentials", map[string]any{"type": "oauth", "client_id": "wrong", "client_secret": "wrong", "org_id": "ORG@AdobeOrg"})
+	v.Set("cm.ims.endpoint", fake.server.URL)
 	client, err := aem.CloudManager().Client()
 	require.NoError(t, err)
 	started := time.Now()

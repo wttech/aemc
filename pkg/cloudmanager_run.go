@@ -182,7 +182,7 @@ func (cm *CloudManager) restoreRef(ctx context.Context, client *cloudmanager.Cli
 // callBudget is how long one API call may take with its retries.
 func (cm *CloudManager) callBudget() time.Duration {
 	cv := cm.aem.config.Values()
-	return cv.GetDuration("cloudmanager.api.timeout")*time.Duration(cv.GetInt("cloudmanager.api.retries")+1) + cv.GetDuration("cloudmanager.api.retry_max_wait")*time.Duration(cv.GetInt("cloudmanager.api.retries"))
+	return cv.GetDuration("cm.api.timeout")*time.Duration(cv.GetInt("cm.api.retries")+1) + cv.GetDuration("cm.api.retry_max_wait")*time.Duration(cv.GetInt("cm.api.retries"))
 }
 
 // whenBusy attaches to the running execution or refuses, as opts.IfBusy says.
@@ -214,7 +214,7 @@ func (cm *CloudManager) adoptLostStart(ctx context.Context, client *cloudmanager
 	if err != nil || current == nil || !ownExecution(*current, identity) {
 		return nil
 	}
-	skew := cm.aem.config.Values().GetDuration("cloudmanager.execution.start_skew")
+	skew := cm.aem.config.Values().GetDuration("cm.execution.start_skew")
 	if created := current.CreatedTime(); created.IsZero() || created.Before(requested.Add(-skew)) {
 		return nil
 	}

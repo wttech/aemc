@@ -13,8 +13,8 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// CloudManager reaches Adobe Cloud Manager with the credentials under 'cloudmanager.credentials'.
-// Programs, environments and pipelines are addressed by name or ID, defaulting to 'cloudmanager.program' and alike.
+// CloudManager reaches Adobe Cloud Manager with the credentials under 'cm.credentials'.
+// Programs, environments and pipelines are addressed by name or ID, defaulting to 'cm.program' and alike.
 type CloudManager struct {
 	aem *AEM
 
@@ -27,9 +27,9 @@ func NewCloudManager(aem *AEM) *CloudManager {
 	cv := aem.config.Values()
 	return &CloudManager{
 		aem:         aem,
-		Program:     cv.GetString("cloudmanager.program"),
-		Environment: cv.GetString("cloudmanager.environment"),
-		Pipeline:    cv.GetString("cloudmanager.pipeline"),
+		Program:     cv.GetString("cm.program"),
+		Environment: cv.GetString("cm.environment"),
+		Pipeline:    cv.GetString("cm.pipeline"),
 	}
 }
 
@@ -46,14 +46,14 @@ func (cm *CloudManager) Client() (*cloudmanager.Client, error) {
 	}
 	apiKey, orgID := credentials.Headers()
 	return cloudmanager.New(cloudmanager.Options{
-		EntryURL:     cv.GetString("cloudmanager.api.entry_url"),
-		RelPrefix:    cv.GetString("cloudmanager.api.rel_prefix"),
+		EntryURL:     cv.GetString("cm.api.entry_url"),
+		RelPrefix:    cv.GetString("cm.api.rel_prefix"),
 		Transport:    &cloudManagerTransport{source: source, apiKey: apiKey, orgID: orgID, base: http.DefaultTransport.(*http.Transport).Clone()},
-		Timeout:      cv.GetDuration("cloudmanager.api.timeout"),
-		Retries:      cv.GetInt("cloudmanager.api.retries"),
-		RetryWait:    cv.GetDuration("cloudmanager.api.retry_wait"),
-		RetryMaxWait: cv.GetDuration("cloudmanager.api.retry_max_wait"),
-		Debug:        cv.GetBool("cloudmanager.api.debug"),
+		Timeout:      cv.GetDuration("cm.api.timeout"),
+		Retries:      cv.GetInt("cm.api.retries"),
+		RetryWait:    cv.GetDuration("cm.api.retry_wait"),
+		RetryMaxWait: cv.GetDuration("cm.api.retry_max_wait"),
+		Debug:        cv.GetBool("cm.api.debug"),
 		RequestLog:   redactRequestLog,
 		ResponseLog:  redactResponseLog,
 	}), nil
@@ -61,7 +61,7 @@ func (cm *CloudManager) Client() (*cloudmanager.Client, error) {
 
 func (cm *CloudManager) credentials() (cloudmanager.Credentials, error) {
 	cv := cm.aem.config.Values()
-	const key = "cloudmanager.credentials"
+	const key = "cm.credentials"
 	if !cv.IsSet(key) {
 		return nil, fmt.Errorf("set '%s' to reach Cloud Manager (see README, section Cloud Manager)", key)
 	}
@@ -74,7 +74,7 @@ func (cm *CloudManager) credentials() (cloudmanager.Credentials, error) {
 		return nil, err
 	}
 	if oauth, ok := credentials.(cloudmanager.OAuthCredentials); ok && len(oauth.Scopes) == 0 {
-		oauth.Scopes = cv.GetStringSlice("cloudmanager.ims.scopes")
+		oauth.Scopes = cv.GetStringSlice("cm.ims.scopes")
 		credentials = oauth
 	}
 	return credentials, nil
@@ -86,7 +86,7 @@ func (cm *CloudManager) tokenSource(credentials cloudmanager.Credentials) (*ims.
 	case cloudmanager.OAuthCredentials:
 		key := "cloudmanager:oauth:" + hashed(c.ClientID+":"+c.ClientSecret)
 		return cm.aem.IMSManager().Source(key, true, func(client *http.Client) (oauth2.TokenSource, error) {
-			return ims.NewClientCredentialsSource(client, cv.GetString("cloudmanager.ims.endpoint"), c.ClientID, c.ClientSecret, c.Scopes), nil
+			return ims.NewClientCredentialsSource(client, cv.GetString("cm.ims.endpoint"), c.ClientID, c.ClientSecret, c.Scopes), nil
 		})
 	case cloudmanager.BearerCredentials:
 		key := "cloudmanager:bearer:" + hashed(c.Token)
@@ -166,7 +166,7 @@ func (cm *CloudManager) FindProgram(ctx context.Context, ref string) (*cloudmana
 	}
 	ref = lo.Ternary(ref != "", ref, cm.Program)
 	if ref == "" {
-		return nil, nil, fmt.Errorf("name the program with '--program' or 'cloudmanager.program'")
+		return nil, nil, fmt.Errorf("name the program with '--program' or 'cm.program'")
 	}
 	programs, err := client.Programs(ctx)
 	if err != nil {
@@ -192,7 +192,7 @@ func (cm *CloudManager) FindEnvironment(ctx context.Context, programRef, ref str
 	}
 	ref = lo.Ternary(ref != "", ref, cm.Environment)
 	if ref == "" {
-		return nil, nil, fmt.Errorf("name the environment with '--environment' or 'cloudmanager.environment'")
+		return nil, nil, fmt.Errorf("name the environment with '--environment' or 'cm.environment'")
 	}
 	environments, err := client.Environments(ctx, *program)
 	if err != nil {
@@ -210,7 +210,7 @@ func (cm *CloudManager) FindPipeline(ctx context.Context, programRef, ref string
 	}
 	ref = lo.Ternary(ref != "", ref, cm.Pipeline)
 	if ref == "" {
-		return nil, nil, nil, fmt.Errorf("name the pipeline with '--pipeline' or 'cloudmanager.pipeline'")
+		return nil, nil, nil, fmt.Errorf("name the pipeline with '--pipeline' or 'cm.pipeline'")
 	}
 	pipelines, err := client.Pipelines(ctx, *program)
 	if err != nil {
@@ -242,7 +242,7 @@ func (cm *CloudManager) Identity() string {
 	return userID
 }
 
-// ExecutionURL is the address of an execution in Cloud Manager's web interface, after 'cloudmanager.ui.execution_url'.
+// ExecutionURL is the address of an execution in Cloud Manager's web interface, after 'cm.ui.execution_url'.
 func (cm *CloudManager) ExecutionURL(program cloudmanager.Program, execution cloudmanager.Execution) string {
 	if program.IMSTenantID == "" {
 		return ""
@@ -252,7 +252,7 @@ func (cm *CloudManager) ExecutionURL(program cloudmanager.Program, execution clo
 		"{program}", execution.ProgramID,
 		"{pipeline}", execution.PipelineID,
 		"{execution}", execution.ID,
-	).Replace(cm.aem.config.Values().GetString("cloudmanager.ui.execution_url"))
+	).Replace(cm.aem.config.Values().GetString("cm.ui.execution_url"))
 }
 
 // findByRef matches an ID first, then a name; a name shared by several items is ambiguous.

@@ -832,20 +832,20 @@ aem cm environment await --environment acme-stage
 Programs, environments and pipelines are named by name or ID, with `--program`, `--environment` and `--pipeline` or by default in the config file:
 
 ```yaml
-cloudmanager:
+cm:
   credentials:
     type: oauth
-    client_id: ${AEM_CLOUDMANAGER_CLIENT_ID:-}
-    client_secret: ${AEM_CLOUDMANAGER_CLIENT_SECRET:-}
-    org_id: ${AEM_CLOUDMANAGER_ORG_ID:-}
-  program: ${AEM_CLOUDMANAGER_PROGRAM:-}
-  pipeline: ${AEM_CLOUDMANAGER_PIPELINE:-}
+    client_id: ${AEM_CM_CLIENT_ID:-}
+    client_secret: ${AEM_CM_CLIENT_SECRET:-}
+    org_id: ${AEM_CM_ORG_ID:-}
+  program: ${AEM_CM_PROGRAM:-}
+  pipeline: ${AEM_CM_PIPELINE:-}
 ```
 
 - `oauth` is an OAuth Server-to-Server credential of an Adobe Developer Console project with the Cloud Manager API and a product profile granting a Cloud Manager role, such as Deployment Manager to run pipelines. `bearer` takes a ready access token instead (`token` or `file`, with `client_id` and `org_id`), e.g. from `aio login`, acting with your own roles; it is never renewed. As with instance credentials, the `credentials` block stays in the config file and only references environment variables.
 - `--until` says what `--await` and `execution await` wait for: `finished` (the default), `waiting` (any step awaits a decision, such as an approval), `step=<action>[:<environmentType>]` (that step awaits a decision, or has already passed it), `step-finished=<action>[:<environmentType>]`, or `deploy-command=<type>:<instance>` (an AMS deploy command has passed, e.g. `detach:dispatcher1`).
 - Exit codes tell outcomes apart: 0 ok, 1 error, 2 failed, 3 cancelled, 4 timeout, 5 busy. The output field `status` holds the same (`ok`, `error`, `failed`, …), and `url` links the execution in Cloud Manager.
-- Statuses are judged by `cloudmanager.execution.status.*` and `cloudmanager.step.status.*`, so a status Adobe adds is handled by configuration; an unknown one is logged once.
+- Statuses are judged by `cm.execution.status.*` and `cm.step.status.*`, so a status Adobe adds is handled by configuration; an unknown one is logged once.
 
 ### Running pipelines from CI
 
@@ -870,11 +870,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150 # longer than the await timeout, so AEM Compose reports the timeout itself
     env:
-      AEM_CLOUDMANAGER_CLIENT_ID: ${{ secrets.AEM_CLOUDMANAGER_CLIENT_ID }}
-      AEM_CLOUDMANAGER_CLIENT_SECRET: ${{ secrets.AEM_CLOUDMANAGER_CLIENT_SECRET }}
-      AEM_CLOUDMANAGER_ORG_ID: ${{ secrets.AEM_CLOUDMANAGER_ORG_ID }}
-      AEM_CLOUDMANAGER_PROGRAM: "12345"
-      AEM_CLOUDMANAGER_PIPELINE: Dev Deploy
+      AEM_CM_CLIENT_ID: ${{ secrets.AEM_CM_CLIENT_ID }}
+      AEM_CM_CLIENT_SECRET: ${{ secrets.AEM_CM_CLIENT_SECRET }}
+      AEM_CM_ORG_ID: ${{ secrets.AEM_CM_ORG_ID }}
+      AEM_CM_PROGRAM: "12345"
+      AEM_CM_PIPELINE: Dev Deploy
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # installs the tools pinned in mise.toml, AEM Compose among them

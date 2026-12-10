@@ -22,9 +22,9 @@ type installLog struct {
 }
 
 // markInstallLog remembers how far the error log is written; nil when there is none to read: the instance is not
-// local, the feature is off, or the log is not on this machine (e.g. AEM runs in a container).
+// local, the feature is off (or keeps no lines), or the log is not on this machine (e.g. AEM runs in a container).
 func (pm *PackageManager) markInstallLog() *installLog {
-	if pm.InstallLogTailLines <= 0 || !pm.instance.IsLocal() {
+	if !pm.InstallLogEnabled || pm.InstallLogTailLines <= 0 || !pm.instance.IsLocal() {
 		return nil
 	}
 	file := pm.instance.Local().ErrorLogFile()

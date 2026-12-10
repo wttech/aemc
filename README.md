@@ -492,7 +492,8 @@ instance:
     install:
       # Show what a local instance wrote to its error log while a package install that failed ran
       log:
-        # Lines kept from the end, in whole entries such as a stack trace; 0 turns it off
+        enabled: true
+        # Lines kept from the end, in whole entries such as a stack trace
         tail_lines: 2000
     # Number of changes after which the commit to the repository is performed
     install_save_threshold: 1024
@@ -888,8 +889,9 @@ ERRO[...] local_author > cannot install package '/etc/packages/my-group/my-packa
 In CI the lines are a collapsible section under the error annotation (see [CI output](#ci-output)).
 
 - Only lines of this install: the position in the log is remembered before the install and the log is read from there, not its last lines, so nothing older is shown and nothing logged during the install is missed. A log rotated in between is followed.
+- On by default; `instance.package.install.log.enabled: false` turns it off.
 - Free when the install succeeds: the log is read only after a failure. Works with the default JSON endpoint and the HTML one alike.
-- Whole entries: of a long log, the last entries that fit in `instance.package.install.log.tail_lines` (2000 by default, `0` turns it off) are kept, stack traces never cut at their start, and the title says how many earlier lines were cut.
+- Whole entries: of a long log, the last entries that fit in `instance.package.install.log.tail_lines` (2000 by default) are kept, stack traces never cut at their start, and the title says how many earlier lines were cut.
 - Lines of other threads logged meanwhile are included as they are, as they may be part of the cause.
 - Remote and AEM as a Cloud Service instances expose no log files, so nothing is shown for them; neither for a local instance whose files are not on this machine, such as AEM in a container.
 

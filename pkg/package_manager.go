@@ -44,6 +44,7 @@ type PackageManager struct {
 	InstallHTMLEnabled        bool
 	InstallHTMLConsole        bool
 	InstallHTMLStrict         bool
+	InstallLogEnabled         bool
 	InstallLogTailLines       int
 	SnapshotDeploySkipping    bool
 	SnapshotIgnored           bool
@@ -66,6 +67,7 @@ func NewPackageManager(res *Instance) *PackageManager {
 		InstallHTMLEnabled:        cv.GetBool("instance.package.install_html.enabled"),
 		InstallHTMLConsole:        cv.GetBool("instance.package.install_html.console"),
 		InstallHTMLStrict:         cv.GetBool("instance.package.install_html.strict"),
+		InstallLogEnabled:         cv.GetBool("instance.package.install.log.enabled"),
 		InstallLogTailLines:       cv.GetInt("instance.package.install.log.tail_lines"),
 		SnapshotDeploySkipping:    cv.GetBool("instance.package.snapshot_deploy_skipping"),
 		SnapshotIgnored:           cv.GetBool("instance.package.snapshot_ignored"),
@@ -603,7 +605,11 @@ func (pm *PackageManager) installHTML(remotePath string) error {
 		return fmt.Errorf("%s > cannot install package '%s': HTML report contains errors '%s'", pm.instance.IDColor(), remotePath, htmlFilePath)
 	}
 	if successWithErrors {
-		log.Warnf("%s > installed package '%s': HTML response contains errors: %s", pm.instance.IDColor(), remotePath, err)
+		if pm.InstallHTMLConsole {
+			log.Warnf("%s > installed package '%s': HTML output contains errors", pm.instance.IDColor(), remotePath)
+		} else {
+			log.Warnf("%s > installed package '%s': HTML report contains errors '%s'", pm.instance.IDColor(), remotePath, htmlFilePath)
+		}
 		return nil
 	}
 	log.Infof("%s > installed package '%s'", pm.instance.IDColor(), remotePath)

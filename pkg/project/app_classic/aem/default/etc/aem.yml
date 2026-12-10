@@ -202,7 +202,8 @@ instance:
     install:
       # Show what a local instance wrote to its error log while a package install that failed ran
       log:
-        # Lines kept from the end, in whole entries such as a stack trace; 0 turns it off
+        enabled: true
+        # Lines kept from the end, in whole entries such as a stack trace
         tail_lines: 2000
     # Number of changes after which the commit to the repository is performed
     install_save_threshold: 1024

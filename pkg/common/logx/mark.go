@@ -80,12 +80,18 @@ func ReadSince(mark Mark, onLine func(string)) (complete bool, err error) {
 }
 
 // findRotated is the sibling of the marked file that is the marked file itself, renamed; "" when there is none.
+// Siblings are listed rather than globbed, as glob patterns have no portable escaping for the path.
 func findRotated(mark Mark) (string, error) {
-	candidates, err := filepath.Glob(globEscaped(mark.File) + ".*")
+	dir, name := filepath.Split(mark.File)
+	entries, err := os.ReadDir(filepath.Clean(dir))
 	if err != nil {
 		return "", err
 	}
-	for _, candidate := range candidates {
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), name+".") {
+			continue
+		}
+		candidate := filepath.Join(dir, entry.Name())
 		info, err := os.Stat(candidate)
 		if err != nil {
 			continue
@@ -95,10 +101,6 @@ func findRotated(mark Mark) (string, error) {
 		}
 	}
 	return "", nil
-}
-
-func globEscaped(path string) string {
-	return strings.NewReplacer(`[`, `\[`, `*`, `\*`, `?`, `\?`).Replace(path)
 }
 
 // readLines passes the lines of a file from an offset to its end, without line terminators; a last line without one counts too.

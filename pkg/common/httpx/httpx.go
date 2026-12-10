@@ -6,6 +6,7 @@ import (
 	"github.com/cheggaaa/pb/v3"
 	"github.com/fatih/color"
 	"github.com/go-resty/resty/v2"
+	"github.com/wttech/aemc/pkg/common/cix"
 	"github.com/wttech/aemc/pkg/common/pathx"
 	"github.com/wttech/aemc/pkg/common/stringsx"
 	"io"
@@ -75,7 +76,7 @@ func DownloadWithOpts(opts DownloadOpts) error {
 	if err != nil {
 		return fmt.Errorf("cannot download from URL '%s' as file '%s' cannot be written", opts.URL, opts.File)
 	}
-	if color.NoColor {
+	if color.NoColor || !cix.Terminal(os.Stderr) {
 		if _, err := io.Copy(fhTmp, res.RawBody()); err != nil {
 			return fmt.Errorf("cannot download from URL '%s' to file '%s': %w", opts.URL, opts.File, err)
 		}

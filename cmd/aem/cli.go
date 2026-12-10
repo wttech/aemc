@@ -25,6 +25,7 @@ import (
 	"github.com/wttech/aemc/pkg/cfg"
 	"github.com/wttech/aemc/pkg/cm"
 	"github.com/wttech/aemc/pkg/common"
+	"github.com/wttech/aemc/pkg/common/cix"
 	"github.com/wttech/aemc/pkg/common/fmtx"
 	"github.com/wttech/aemc/pkg/common/pathx"
 	"github.com/wttech/aemc/pkg/common/stringsx"
@@ -146,12 +147,12 @@ func (c *CLI) onStart() {
 	c.outputNoColor = noColor
 	color.NoColor = noColor
 
-	log.SetFormatter(&log.TextFormatter{
+	log.SetFormatter(cix.NewFormatter(&log.TextFormatter{
 		ForceColors:     !c.outputNoColor,
 		DisableColors:   c.outputNoColor,
 		TimestampFormat: cv.GetString("log.timestamp_format"),
 		FullTimestamp:   cv.GetBool("log.full_timestamp"),
-	})
+	}, c.ciPlatform()))
 	levelName := cv.GetString("log.level")
 	level, err := log.ParseLevel(levelName)
 	if err != nil {
@@ -210,6 +211,19 @@ func (c *CLI) onEnd() {
 	}
 
 	os.Exit(c.exitCode())
+}
+
+// ciPlatform is the CI service whose log markers are written; none when the logs are not text on the console,
+// so that the marshaled output and log files stay as they are.
+func (c *CLI) ciPlatform() cix.Platform {
+	platform, err := cix.Resolve(c.config.Values().GetString("output.ci"), os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if c.outputFormat != fmtx.Text || (c.outputLogMode != cfg.OutputLogConsole && c.outputLogMode != cfg.OutputLogBoth) {
+		return cix.None
+	}
+	return platform
 }
 
 func (c *CLI) exitCode() int {

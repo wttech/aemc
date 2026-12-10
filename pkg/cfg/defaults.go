@@ -1,9 +1,11 @@
 package cfg
 
 import (
-	"github.com/fatih/color"
+	"os"
+
 	"github.com/spf13/viper"
 	"github.com/wttech/aemc/pkg/common"
+	"github.com/wttech/aemc/pkg/common/cix"
 	"github.com/wttech/aemc/pkg/common/fmtx"
 	"github.com/wttech/aemc/pkg/instance"
 	"github.com/wttech/aemc/pkg/pkg"
@@ -28,7 +30,8 @@ func (c *Config) setDefaults() {
 	v.SetDefault("input.file", common.STDIn)
 
 	v.SetDefault("output.format", fmtx.Text)
-	v.SetDefault("output.no_color", color.NoColor)
+	v.SetDefault("output.no_color", cix.ColorDisabled(os.Getenv, cix.Terminal(os.Stdout)))
+	v.SetDefault("output.ci", string(cix.Auto))
 	v.SetDefault("output.value", common.OutputValueAll)
 	v.SetDefault("output.log.file", common.LogFile)
 	v.SetDefault("output.log.mode", OutputLogConsole)

@@ -293,6 +293,8 @@ output:
   value: ALL
   # JMESPath query filtering the output (only JSON and YML formats)
   query: ""
+  # CI service whose log markers to write: error annotations and collapsible sections (auto|github|gitlab|azure|teamcity|buildkite|none)
+  ci: auto
   log:
     # File path of logs written especially when output format is different than 'text'
     file: aem/home/var/log/aem.log

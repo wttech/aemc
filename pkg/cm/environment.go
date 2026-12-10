@@ -8,6 +8,7 @@ import (
 
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
+	"github.com/wttech/aemc/pkg/common/fmtx"
 )
 
 // EnvironmentSettings say how environments are awaited.
@@ -34,26 +35,26 @@ func AwaitEnvironment(ctx context.Context, name string, read func(context.Contex
 		case err == nil:
 			environment, readErr, name = read, nil, read.Name
 			if lo.Contains(ready, environment.Status) {
-				log.Infof("environment '%s' > %s", name, environment.Status)
+				log.Infof("environment %s > %s", fmtx.Quote(name), environment.Status)
 				return environment, nil
 			}
 			if environment.Status != reported {
-				log.Infof("environment '%s' > awaiting %s, now %s", name, strings.Join(ready, " or "), environment.Status)
+				log.Infof("environment %s > awaiting %s, now %s", fmtx.Quote(name), strings.Join(ready, " or "), environment.Status)
 				reported = environment.Status
 			}
 		case ctx.Err() != nil:
-			return environment, fmt.Errorf("awaiting environment '%s' interrupted", name)
+			return environment, fmt.Errorf("awaiting environment %s interrupted", fmtx.Quote(name))
 		case !Transient(err):
 			return environment, err
 		default:
-			log.Warnf("environment '%s' > cannot read it, trying again: %s", name, err)
+			log.Warnf("environment %s > cannot read it, trying again: %s", fmtx.Quote(name), err)
 			readErr = err
 		}
 		if !time.Now().Before(deadline) {
-			return environment, &AwaitTimeoutError{What: fmt.Sprintf("environment '%s' %s", name, strings.Join(ready, " or ")), Timeout: timeout, Cause: readErr}
+			return environment, &AwaitTimeoutError{What: fmt.Sprintf("environment %s %s", fmtx.Quote(name), strings.Join(ready, " or ")), Timeout: timeout, Cause: readErr}
 		}
 		if err := pause(ctx, min(interval, time.Until(deadline))); err != nil {
-			return environment, fmt.Errorf("awaiting environment '%s' interrupted", name)
+			return environment, fmt.Errorf("awaiting environment %s interrupted", fmtx.Quote(name))
 		}
 	}
 }

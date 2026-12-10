@@ -24,6 +24,8 @@ func TestCloudManagerExecutionReport(t *testing.T) {
 	assert.Contains(t, report.Markdown(), "| coverage | important | 55 | GTE 60 | failed |")
 	text := report.MarshalText()
 	assert.Contains(t, text, "STEP", "the terminal shows tables")
+	assert.True(t, strings.HasPrefix(text, "steps\n"), "no blank lines before the first table")
+	assert.NotContains(t, text, "\n\n\n", "one blank line between tables")
 	assert.Regexp(t, `coverage\s+\|\s+important\s+\|\s+55\s+\|\s+GTE 60\s+\|\s+failed`, text)
 	assert.NotContains(t, text, report.URL, "the link is an output field of its own, as in every execution command")
 	data, err := json.Marshal(report)

@@ -2,13 +2,15 @@ package cm
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
+	"github.com/wttech/aemc/pkg/common/fmtx"
 )
 
 // RefGuard checks that an awaited execution builds the requested ref and, when asked, points the pipeline back at another ref
-// once the build step has taken the code, not earlier, as the build reads the pipeline's ref when it starts.
+// once the execution is over: Cloud Manager refuses changes to a pipeline while it runs (400 "Cannot update pipeline").
 type RefGuard struct {
 	statuses  Statuses
 	ctx       context.Context
@@ -22,7 +24,7 @@ type RefGuard struct {
 	failure   error
 }
 
-// NewRefGuard guards ref; with restoreTo non-empty, the pipeline is pointed back at it after the build.
+// NewRefGuard guards ref; with restoreTo non-empty, the pipeline is pointed back at it once the execution is over.
 func NewRefGuard(ctx context.Context, client *Client, statuses Statuses, pipeline Pipeline, ref, restoreTo string) *RefGuard {
 	return &RefGuard{statuses: statuses, ctx: ctx, client: client, pipeline: pipeline, ref: ref, restoreTo: restoreTo, settled: restoreTo == ""}
 }
@@ -35,26 +37,26 @@ func (g *RefGuard) Watch(execution Execution) error {
 			if built != g.ref {
 				if !g.settled {
 					// someone else changed the pipeline at the same moment; restoring would undo their change
-					log.Warnf("pipeline '%s' > ref not restored to '%s', as it was changed to '%s' by someone else meanwhile", g.pipeline.Name, g.restoreTo, built)
+					log.Warnf("pipeline %s > ref not restored to '%s', as it was changed to '%s' by someone else meanwhile", fmtx.Quote(g.pipeline.Name), g.restoreTo, built)
 					g.settled = true
 				}
 				return &RefMismatchError{ExecutionID: execution.ID, Requested: g.ref, Built: built}
 			}
 		}
 	}
-	if g.built(execution) {
+	if g.over(execution) {
 		g.restore()
 	}
 	return nil
 }
 
-// Finish restores the ref when the build has taken the code, reading the execution once more, as the build may have
-// finished since the last read; otherwise it says how to restore the ref later. It works also after an interruption.
+// Finish restores the ref when the execution is over, reading it once more, as it may have ended since the last read;
+// otherwise it says how to restore the ref later. It works also after an interruption.
 func (g *RefGuard) Finish(execution *Execution) {
 	if g.settled {
 		return
 	}
-	if execution == nil || !g.built(*execution) {
+	if execution == nil || !g.over(*execution) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(g.ctx), g.client.CallBudget())
 		defer cancel()
 		if execution != nil {
@@ -63,28 +65,29 @@ func (g *RefGuard) Finish(execution *Execution) {
 			}
 		}
 	}
-	if execution != nil && g.built(*execution) {
+	if execution != nil && g.over(*execution) {
 		g.restore()
 	}
 	if g.settled {
 		return
 	}
 	if g.failure != nil {
-		log.Errorf("pipeline '%s' > cannot restore ref '%s': %s; restore it with 'aem cloudmanager pipeline run --ref %s' or in Cloud Manager", g.pipeline.Name, g.restoreTo, g.failure, g.restoreTo)
+		log.Errorf("pipeline %s > cannot restore ref '%s': %s; %s", fmtx.Quote(g.pipeline.Name), g.restoreTo, g.failure, RestoreRefHint(g.restoreTo))
 		return
 	}
-	log.Warnf("pipeline '%s' > ref not restored to '%s', as the build has not taken the code yet; restore it later with 'aem cloudmanager pipeline run --ref %s' or in Cloud Manager", g.pipeline.Name, g.restoreTo, g.restoreTo)
+	log.Warnf("pipeline %s > ref not restored to '%s', as the execution still runs and Cloud Manager refuses pipeline changes until it ends; %s", fmtx.Quote(g.pipeline.Name), g.restoreTo, RestoreRefHint(g.restoreTo))
 }
 
 // Restored tells whether the ref was put back.
 func (g *RefGuard) Restored() bool { return g.restored }
 
-func (g *RefGuard) built(execution Execution) bool {
-	if lo.Contains(g.statuses.Terminal, execution.Status) {
-		return true
-	}
-	build, ok := lo.Find(execution.Steps(), func(step StepState) bool { return step.Action == ActionBuild })
-	return ok && (lo.Contains(g.statuses.StepSuccess, build.Status) || lo.Contains(g.statuses.StepFailure, build.Status))
+func (g *RefGuard) over(execution Execution) bool {
+	return lo.Contains(g.statuses.Terminal, execution.Status)
+}
+
+// RestoreRefHint says how to point a pipeline back at ref by hand, as no command changes a ref without starting a build.
+func RestoreRefHint(ref string) string {
+	return fmt.Sprintf("point it back at '%s' in Cloud Manager, or with '--ref %s' on the next run", ref, ref)
 }
 
 // restore tries to put the ref back; a failure is kept and tried again on the next read and in Finish.
@@ -95,7 +98,7 @@ func (g *RefGuard) restore() {
 	restored, err := restoreRef(g.ctx, g.client, g.pipeline, g.ref, g.restoreTo)
 	if err != nil {
 		if g.failure == nil {
-			log.Warnf("pipeline '%s' > cannot restore ref '%s' yet, trying again: %s", g.pipeline.Name, g.restoreTo, err)
+			log.Warnf("pipeline %s > cannot restore ref '%s' yet, trying again: %s", fmtx.Quote(g.pipeline.Name), g.restoreTo, err)
 		}
 		g.failure = err
 		return

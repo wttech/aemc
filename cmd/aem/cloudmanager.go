@@ -68,7 +68,7 @@ func (c *CLI) cmProgramCmd() *cobra.Command {
 				return
 			}
 			c.SetOutput("program", program)
-			c.Ok(fmt.Sprintf("program '%s' read", program.Name))
+			c.Ok(fmt.Sprintf("program %s read", fmtx.Quote(program.Name)))
 		},
 	})
 	return cmd
@@ -96,7 +96,7 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 				return
 			}
 			c.SetOutput("environments", environments)
-			c.Ok(fmt.Sprintf("environment(s) of program '%s' listed (%d)", program.Name, len(environments)))
+			c.Ok(fmt.Sprintf("environment(s) of program %s listed (%d)", fmtx.Quote(program.Name), len(environments)))
 		},
 	})
 	cmd.AddCommand(&cobra.Command{
@@ -109,7 +109,7 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 				return
 			}
 			c.SetOutput("environment", environment)
-			c.Ok(fmt.Sprintf("environment '%s' read", environment.Name))
+			c.Ok(fmt.Sprintf("environment %s read", fmtx.Quote(environment.Name)))
 		},
 	})
 	awaitCmd := &cobra.Command{
@@ -128,7 +128,7 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 				c.Error(err)
 				return
 			}
-			c.Ok(fmt.Sprintf("environment '%s' is %s", environment.Name, environment.Status))
+			c.Ok(fmt.Sprintf("environment %s is %s", fmtx.Quote(environment.Name), environment.Status))
 		},
 	}
 	awaitCmd.Flags().Duration("timeout", 0, "How long to wait (default 'cm.environment.timeout')")
@@ -158,7 +158,7 @@ func (c *CLI) cmPipelineCmd() *cobra.Command {
 				return
 			}
 			c.SetOutput("pipelines", pipelines)
-			c.Ok(fmt.Sprintf("pipeline(s) of program '%s' listed (%d)", program.Name, len(pipelines)))
+			c.Ok(fmt.Sprintf("pipeline(s) of program %s listed (%d)", fmtx.Quote(program.Name), len(pipelines)))
 		},
 	})
 	cmd.AddCommand(&cobra.Command{
@@ -171,7 +171,7 @@ func (c *CLI) cmPipelineCmd() *cobra.Command {
 				return
 			}
 			c.SetOutput("pipeline", pipeline)
-			c.Ok(fmt.Sprintf("pipeline '%s' read", pipeline.Name))
+			c.Ok(fmt.Sprintf("pipeline %s read", fmtx.Quote(pipeline.Name)))
 		},
 	})
 	cmd.AddCommand(c.cmPipelineRunCmd())
@@ -189,7 +189,7 @@ func (c *CLI) cmPipelineCmd() *cobra.Command {
 				return
 			}
 			c.SetOutput("pipeline", pipeline)
-			c.Changed(fmt.Sprintf("build cache of pipeline '%s' deleted", pipeline.Name))
+			c.Changed(fmt.Sprintf("build cache of pipeline %s deleted", fmtx.Quote(pipeline.Name)))
 		},
 	})
 	return cmd
@@ -217,11 +217,15 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 				return
 			}
 			if refRestore != "" && (ref == "" || !await) {
-				c.Error(fmt.Errorf("flag 'ref-restore' needs '--ref' and '--await', as the ref is restored once the build has taken the code"))
+				c.Error(fmt.Errorf("flag 'ref-restore' needs '--ref' and '--await', as the ref is restored once the execution is over"))
 				return
 			}
 			until, ok := c.executionUntil(cmd)
 			if !ok {
+				return
+			}
+			if refRestore != "" && until.Mode != cm.UntilFinished {
+				c.Error(fmt.Errorf("flag 'ref-restore' needs '--until finished', as Cloud Manager refuses pipeline changes while the execution runs"))
 				return
 			}
 			ctx, stop := interruptible()
@@ -257,7 +261,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 					guard = manager.NewRefGuard(ctx, client, *pipeline, ref, run.RestoreRef)
 					guardWatch = guard.Watch
 				}
-				opts.Watch = cm.Watches(guardWatch, advance)
+				opts.Watch = cm.Watches(guardWatch, advance.Watch)
 				execution, err = manager.AwaitExecution(ctx, client, *pipeline, *execution, opts)
 				if guard != nil {
 					guard.Finish(execution)
@@ -272,15 +276,15 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			} else {
 				c.executionOutput(execution, nil)
 			}
-			message := fmt.Sprintf("pipeline '%s' execution '%s' is %s", pipeline.Name, execution.ID, execution.Status)
+			message := fmt.Sprintf("pipeline %s execution '%s' is %s", fmtx.Quote(pipeline.Name), execution.ID, execution.Status)
 			if await && until.Mode != cm.UntilFinished {
-				message = fmt.Sprintf("pipeline '%s' execution '%s' reached '%s'", pipeline.Name, execution.ID, until)
+				message = fmt.Sprintf("pipeline %s execution '%s' reached '%s'", fmtx.Quote(pipeline.Name), execution.ID, until)
 			}
-			c.Success(message, run.Started)
+			c.Success(message, run.Started || advance.Advanced())
 		},
 	}
 	cmd.Flags().String("ref", "", "Branch or tag to build")
-	cmd.Flags().String("ref-restore", "", "Point the pipeline back at a ref once the build has taken the code (needs '--ref' and '--await'); alone, at the ref this run changed, with '=<ref>' at that ref, also when a retried job did not change it")
+	cmd.Flags().String("ref-restore", "", "Point the pipeline back at a ref once the execution is over (needs '--ref' and '--await' until finished); alone, at the ref this run changed, with '=<ref>' at that ref, also when a retried job did not change it")
 	cmd.Flags().Lookup("ref-restore").NoOptDefVal = cm.RefRestorePrevious
 	cmd.Flags().Bool("await", false, "Wait for the execution (see '--until')")
 	cmd.Flags().String("if-busy", cm.IfBusyFail, fmt.Sprintf("What to do when the pipeline already runs: %s ('cancel' stops it, whoever started it)", strings.Join(cm.IfBusyValues(), ", ")))
@@ -310,7 +314,7 @@ func (c *CLI) cmExecutionCmd() *cobra.Command {
 				return
 			}
 			c.SetOutput("executions", executions)
-			c.Ok(fmt.Sprintf("execution(s) of pipeline '%s' listed (%d)", pipeline.Name, len(executions)))
+			c.Ok(fmt.Sprintf("execution(s) of pipeline %s listed (%d)", fmtx.Quote(pipeline.Name), len(executions)))
 		},
 	})
 	readCmd := &cobra.Command{
@@ -322,12 +326,12 @@ func (c *CLI) cmExecutionCmd() *cobra.Command {
 				return
 			}
 			if execution == nil {
-				c.Ok(fmt.Sprintf("pipeline '%s' runs no execution", pipeline.Name))
+				c.Ok(fmt.Sprintf("pipeline %s runs no execution", fmtx.Quote(pipeline.Name)))
 				return
 			}
 			c.executionURL(*program, *execution)
 			c.executionOutput(execution, nil)
-			c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' is %s", pipeline.Name, execution.ID, execution.Status))
+			c.Ok(fmt.Sprintf("pipeline %s execution '%s' is %s", fmtx.Quote(pipeline.Name), execution.ID, execution.Status))
 		},
 	}
 	c.executionSelectFlags(readCmd)
@@ -350,7 +354,7 @@ func (c *CLI) cmExecutionCmd() *cobra.Command {
 				return
 			}
 			if execution == nil {
-				c.Error(fmt.Errorf("pipeline '%s' runs no execution to await; '--wait-start' waits for one to start", pipeline.Name))
+				c.Error(fmt.Errorf("pipeline %s runs no execution to await; '--wait-start' waits for one to start", fmtx.Quote(pipeline.Name)))
 				return
 			}
 			advance, ok := c.autoAdvance(ctx, cmd, client, *pipeline, until)
@@ -358,13 +362,13 @@ func (c *CLI) cmExecutionCmd() *cobra.Command {
 				return
 			}
 			c.executionURL(*program, *execution)
-			opts := cm.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout"), Watch: advance}
+			opts := cm.AwaitOptions{Until: until, Timeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout"), Watch: advance.Watch}
 			execution, err := c.aem.CloudManager().AwaitExecution(ctx, client, *pipeline, *execution, opts)
 			c.failedStepLog(ctx, client, err)
 			if c.executionOutput(execution, err) {
 				return
 			}
-			c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' reached '%s'", pipeline.Name, execution.ID, until))
+			c.Success(fmt.Sprintf("pipeline %s execution '%s' reached '%s'", fmtx.Quote(pipeline.Name), execution.ID, until), advance.Advanced())
 		},
 	}
 	c.executionSelectFlags(awaitCmd)
@@ -437,7 +441,7 @@ func (c *CLI) cmExecutionStepCmd() *cobra.Command {
 			if file != "" {
 				c.SetOutput("file", file)
 			}
-			c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' step '%s' log read", pipeline.Name, execution.ID, step.Label()))
+			c.Ok(fmt.Sprintf("pipeline %s execution '%s' step '%s' log read", fmtx.Quote(pipeline.Name), execution.ID, step.Label()))
 		},
 	}
 	c.executionSelectFlags(logCmd)
@@ -464,7 +468,7 @@ func (c *CLI) cmExecutionStepCmd() *cobra.Command {
 			}
 			c.SetOutput("metrics", metrics.Metrics)
 			failed := lo.CountBy(metrics.Metrics, func(m cm.Metric) bool { return m.Failed() })
-			c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' step '%s' metrics read (%d, failed: %d)", pipeline.Name, execution.ID, step.Label(), len(metrics.Metrics), failed))
+			c.Ok(fmt.Sprintf("pipeline %s execution '%s' step '%s' metrics read (%d, failed: %d)", fmtx.Quote(pipeline.Name), execution.ID, step.Label(), len(metrics.Metrics), failed))
 		},
 	}
 	c.executionSelectFlags(metricsCmd)
@@ -487,7 +491,7 @@ func (c *CLI) cmExecutionSummaryCmd() *cobra.Command {
 			}
 			if file == "" {
 				c.SetOutput("summary", report)
-				c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' summarized", report.Pipeline, report.Execution.ID))
+				c.Ok(fmt.Sprintf("pipeline %s execution '%s' summarized", fmtx.Quote(report.Pipeline), report.Execution.ID))
 				return
 			}
 			if err := appendFile(file, report.Markdown()); err != nil {
@@ -495,7 +499,7 @@ func (c *CLI) cmExecutionSummaryCmd() *cobra.Command {
 				return
 			}
 			c.SetOutput("file", file)
-			c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' summary appended to '%s'", report.Pipeline, report.Execution.ID, file))
+			c.Ok(fmt.Sprintf("pipeline %s execution '%s' summary appended to '%s'", fmtx.Quote(report.Pipeline), report.Execution.ID, file))
 		},
 	}
 	c.executionSelectFlags(cmd)
@@ -524,7 +528,7 @@ func (c *CLI) cmExecutionReportCmd() *cobra.Command {
 				return
 			}
 			c.SetOutput("file", file)
-			c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' JUnit report written to '%s'", report.Pipeline, report.Execution.ID, file))
+			c.Ok(fmt.Sprintf("pipeline %s execution '%s' JUnit report written to '%s'", fmtx.Quote(report.Pipeline), report.Execution.ID, file))
 		},
 	}
 	c.executionSelectFlags(cmd)
@@ -541,7 +545,7 @@ func (c *CLI) executionReport(cmd *cobra.Command) (cm.ExecutionReport, bool) {
 		return cm.ExecutionReport{}, false
 	}
 	if execution == nil {
-		c.Error(fmt.Errorf("pipeline '%s' runs no execution; name one with '--execution'", pipeline.Name))
+		c.Error(fmt.Errorf("pipeline %s runs no execution; name one with '--execution'", fmtx.Quote(pipeline.Name)))
 		return cm.ExecutionReport{}, false
 	}
 	c.executionURL(*program, *execution)
@@ -567,7 +571,7 @@ func (c *CLI) selectedStep(ctx context.Context, cmd *cobra.Command) (*cm.Client,
 		return nil, nil, nil, nil, nil, false
 	}
 	if execution == nil {
-		c.Error(fmt.Errorf("pipeline '%s' runs no execution; name one with '--execution'", pipeline.Name))
+		c.Error(fmt.Errorf("pipeline %s runs no execution; name one with '--execution'", fmtx.Quote(pipeline.Name)))
 		return nil, nil, nil, nil, nil, false
 	}
 	step, err := cm.FindStep(*execution, selector)
@@ -672,10 +676,10 @@ func (c *CLI) cmExecutionDecisionCmd(decision string) *cobra.Command {
 			}
 			if execution == nil {
 				if decision == cm.DecisionCancel {
-					c.Ok(fmt.Sprintf("pipeline '%s' runs no execution to cancel", pipeline.Name))
+					c.Ok(fmt.Sprintf("pipeline %s runs no execution to cancel", fmtx.Quote(pipeline.Name)))
 					return
 				}
-				c.Error(fmt.Errorf("pipeline '%s' runs no execution to advance", pipeline.Name))
+				c.Error(fmt.Errorf("pipeline %s runs no execution to advance", fmtx.Quote(pipeline.Name)))
 				return
 			}
 			c.executionURL(*program, *execution)
@@ -708,13 +712,13 @@ func (c *CLI) cmExecutionDecisionCmd(decision string) *cobra.Command {
 
 func decisionMessage(pipeline string, decided cm.StepDecided, decision string) string {
 	if decided.Step == nil {
-		return fmt.Sprintf("pipeline '%s' execution '%s' is %s", pipeline, decided.Execution.ID, decided.Execution.Status)
+		return fmt.Sprintf("pipeline %s execution '%s' is %s", fmtx.Quote(pipeline), decided.Execution.ID, decided.Execution.Status)
 	}
 	verb := cm.Decided(decision)
 	if !decided.Changed {
-		return fmt.Sprintf("pipeline '%s' execution '%s' step '%s' is %s, nothing %s", pipeline, decided.Execution.ID, decided.Step.Label(), decided.Step.Status, verb)
+		return fmt.Sprintf("pipeline %s execution '%s' step '%s' is %s, nothing %s", fmtx.Quote(pipeline), decided.Execution.ID, decided.Step.Label(), decided.Step.Status, verb)
 	}
-	return fmt.Sprintf("pipeline '%s' execution '%s' step '%s' %s", pipeline, decided.Execution.ID, decided.Step.Label(), verb)
+	return fmt.Sprintf("pipeline %s execution '%s' step '%s' %s", fmtx.Quote(pipeline), decided.Execution.ID, decided.Step.Label(), verb)
 }
 
 func (c *CLI) executionSelectFlags(cmd *cobra.Command) {
@@ -731,8 +735,8 @@ func (c *CLI) executionAwaitFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("override-metrics", false, "With '--auto-advance' of a quality gate, override its failed important metrics")
 }
 
-// autoAdvance reads '--auto-advance' into a watch advancing the steps; nil when no step is to be advanced.
-func (c *CLI) autoAdvance(ctx context.Context, cmd *cobra.Command, client *cm.Client, pipeline cm.Pipeline, until cm.ExecutionUntil) (func(cm.Execution) error, bool) {
+// autoAdvance builds the advancer of '--auto-advance'; nil, which advances nothing, without the flag.
+func (c *CLI) autoAdvance(ctx context.Context, cmd *cobra.Command, client *cm.Client, pipeline cm.Pipeline, until cm.ExecutionUntil) (*cm.AutoAdvancer, bool) {
 	values, _ := cmd.Flags().GetStringSlice("auto-advance")
 	if len(values) == 0 {
 		if cmd.Flags().Changed("override-metrics") {
@@ -756,7 +760,7 @@ func (c *CLI) autoAdvance(ctx context.Context, cmd *cobra.Command, client *cm.Cl
 		c.Error(err)
 		return nil, false
 	}
-	return advancer.Watch, true
+	return advancer, true
 }
 
 // selectedExecution reads the execution named by '--execution', or the current one with '--current' (nil when the pipeline is idle,

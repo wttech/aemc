@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/samber/lo"
+	"github.com/wttech/aemc/pkg/common/fmtx"
 )
 
 // Exit statuses of Cloud Manager commands, beyond success and a plain error; the CLI maps them to exit codes.
@@ -80,7 +81,7 @@ type PipelineBusyError struct {
 }
 
 func (e *PipelineBusyError) Error() string {
-	message := fmt.Sprintf("pipeline '%s' is busy", e.Pipeline)
+	message := fmt.Sprintf("pipeline %s is busy", fmtx.Quote(e.Pipeline))
 	if e.Execution != nil {
 		message += fmt.Sprintf(" with execution '%s' (%s)", e.Execution.ID, e.Execution.Status)
 	}

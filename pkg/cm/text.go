@@ -2,6 +2,8 @@ package cm
 
 import (
 	"fmt"
+
+	"github.com/wttech/aemc/pkg/common/fmtx"
 )
 
 // Label names a step as '--until' selects it: '<action>[:<environmentType>]'.
@@ -12,7 +14,7 @@ func (s StepState) Label() string {
 // One line per item in text output; JSON and YAML carry every field.
 
 func (p Program) MarshalText() string {
-	text := fmt.Sprintf("program '%s' (%s)", p.Name, p.ID)
+	text := fmt.Sprintf("program %s (%s)", fmtx.Quote(p.Name), p.ID)
 	if p.Type != "" {
 		text += ", type " + p.Type
 	}
@@ -20,11 +22,11 @@ func (p Program) MarshalText() string {
 }
 
 func (e Environment) MarshalText() string {
-	return fmt.Sprintf("environment '%s' (%s), type %s, status %s", e.Name, e.ID, e.Type, e.Status)
+	return fmt.Sprintf("environment %s (%s), type %s, status %s", fmtx.Quote(e.Name), e.ID, e.Type, e.Status)
 }
 
 func (p Pipeline) MarshalText() string {
-	text := fmt.Sprintf("pipeline '%s' (%s), status %s, trigger %s", p.Name, p.ID, p.Status, p.Trigger)
+	text := fmt.Sprintf("pipeline %s (%s), status %s, trigger %s", fmtx.Quote(p.Name), p.ID, p.Status, p.Trigger)
 	if ref := p.Ref(); ref != "" {
 		text += fmt.Sprintf(", ref '%s'", ref)
 	}
@@ -45,7 +47,7 @@ func (e Execution) MarshalText() string {
 func (s StepState) MarshalText() string {
 	text := fmt.Sprintf("step '%s', status %s", s.Label(), s.Status)
 	if s.Environment != "" {
-		text += fmt.Sprintf(", environment '%s'", s.Environment)
+		text += fmt.Sprintf(", environment %s", fmtx.Quote(s.Environment))
 	}
 	return text
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
+	"github.com/wttech/aemc/pkg/common/fmtx"
 )
 
 // What 'pipeline run' does when the pipeline already runs an execution.
@@ -75,7 +76,7 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 	}
 	if current != nil && opts.IfBusy == IfBusyCancel {
 		if ownExecution(*current, identity) && (opts.Ref == "" || buildingRef(*current, pipeline) == opts.Ref) {
-			log.Infof("pipeline '%s' > execution '%s' was started by these credentials, so it is followed instead of cancelled", pipeline.Name, current.ID)
+			log.Infof("pipeline %s > execution '%s' was started by these credentials, so it is followed instead of cancelled", fmtx.Quote(pipeline.Name), current.ID)
 			return PipelineRun{Execution: current, RestoreRef: restoreTarget(pipeline, opts, "")}, nil
 		}
 		if err := r.cancelRunning(ctx, pipeline, *current, lo.Ternary(opts.CancelTimeout > 0, opts.CancelTimeout, r.Settings.Timeout)); err != nil {
@@ -91,7 +92,7 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 		return attached, err
 	}
 	if opts.Ref != "" && pipeline.Ref() == "" {
-		return run, fmt.Errorf("pipeline '%s' builds no code from git, so '--ref' does not apply to it", pipeline.Name)
+		return run, fmt.Errorf("pipeline %s builds no code from git, so '--ref' does not apply to it", fmtx.Quote(pipeline.Name))
 	}
 	if opts.Ref != "" && opts.Ref != pipeline.Ref() {
 		// another job may start the pipeline between this update and the start below; the API offers no atomic way,
@@ -103,7 +104,7 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 		}
 		run.PreviousRef = previousRef
 		pipeline = *updated
-		log.Infof("pipeline '%s' > ref changed from '%s' to '%s'", pipeline.Name, previousRef, opts.Ref)
+		log.Infof("pipeline %s > ref changed from '%s' to '%s'", fmtx.Quote(pipeline.Name), previousRef, opts.Ref)
 	}
 	run.RestoreRef = restoreTarget(pipeline, opts, run.PreviousRef)
 	requested := time.Now()
@@ -113,7 +114,7 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 	}
 	switch {
 	case err == nil:
-		log.Infof("pipeline '%s' > started execution '%s'", pipeline.Name, execution.ID)
+		log.Infof("pipeline %s > started execution '%s'", fmtx.Quote(pipeline.Name), execution.ID)
 	case errors.Is(err, ErrBusy):
 		// started by someone else in the meantime
 		current, readErr := client.CurrentExecution(ctx, pipeline)
@@ -132,9 +133,9 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 	default:
 		execution = r.adoptLostStart(ctx, pipeline, requested)
 		if execution == nil {
-			return run, fmt.Errorf("cannot tell whether pipeline '%s' started: %w; check with 'aem cloudmanager execution read --current' before running it again", pipeline.Name, err)
+			return run, fmt.Errorf("cannot tell whether pipeline %s started: %w; check with 'aem cloudmanager execution read --current' before running it again", fmtx.Quote(pipeline.Name), err)
 		}
-		log.Warnf("pipeline '%s' > the answer to the start was lost (%s); execution '%s' started by these credentials at that moment is this run", pipeline.Name, err, execution.ID)
+		log.Warnf("pipeline %s > the answer to the start was lost (%s); execution '%s' started by these credentials at that moment is this run", fmtx.Quote(pipeline.Name), err, execution.ID)
 	}
 	run.Execution = execution
 	run.Started = true
@@ -149,7 +150,7 @@ func notStarted(ctx context.Context, client *Client, pipeline Pipeline, run Pipe
 	}
 	restored, restoreErr := restoreRef(ctx, client, pipeline, opts.Ref, run.RestoreRef)
 	if restoreErr != nil {
-		log.Errorf("pipeline '%s' > cannot restore ref '%s': %s; restore it with 'aem cloudmanager pipeline run --ref %s' or in Cloud Manager", pipeline.Name, run.RestoreRef, restoreErr, run.RestoreRef)
+		log.Errorf("pipeline %s > cannot restore ref '%s': %s; %s", fmtx.Quote(pipeline.Name), run.RestoreRef, restoreErr, RestoreRefHint(run.RestoreRef))
 	}
 	run.RefRestored = restored
 	return run, err
@@ -162,7 +163,7 @@ func restoreTarget(pipeline Pipeline, opts RunOptions, previousRef string) strin
 		return ""
 	case RefRestorePrevious:
 		if previousRef == "" {
-			log.Warnf("pipeline '%s' > ref not to be restored, as this run did not change it; when an earlier attempt did, name the ref to restore with '--ref-restore=<ref>'", pipeline.Name)
+			log.Warnf("pipeline %s > ref not to be restored, as this run did not change it; when an earlier attempt did, name the ref to restore with '--ref-restore=<ref>'", fmtx.Quote(pipeline.Name))
 		}
 		return previousRef
 	default:
@@ -183,13 +184,13 @@ func restoreRef(ctx context.Context, client *Client, pipeline Pipeline, from, to
 		return false, err
 	}
 	if ref := current.Ref(); ref != from {
-		log.Warnf("pipeline '%s' > ref not restored to '%s', as it was changed to '%s' by someone else meanwhile", current.Name, to, ref)
+		log.Warnf("pipeline %s > ref not restored to '%s', as it was changed to '%s' by someone else meanwhile", fmtx.Quote(current.Name), to, ref)
 		return false, nil
 	}
 	if _, err := client.SetRef(ctx, *current, to); err != nil {
 		return false, err
 	}
-	log.Infof("pipeline '%s' > ref restored to '%s'", current.Name, to)
+	log.Infof("pipeline %s > ref restored to '%s'", fmtx.Quote(current.Name), to)
 	return true, nil
 }
 
@@ -209,7 +210,7 @@ func whenBusy(pipeline Pipeline, current Execution, opts RunOptions, identity st
 		if built := buildingRef(current, pipeline); opts.Ref != "" && built != opts.Ref {
 			return refuse(fmt.Sprintf("it builds '%s', not '%s'", built, opts.Ref))
 		}
-		log.Infof("pipeline '%s' > attached to execution '%s' (%s, trigger %s, started by %s)", pipeline.Name, current.ID, current.Status, current.Trigger, lo.CoalesceOrEmpty(current.User, "unknown"))
+		log.Infof("pipeline %s > attached to execution '%s' (%s, trigger %s, started by %s)", fmtx.Quote(pipeline.Name), current.ID, current.Status, current.Trigger, lo.CoalesceOrEmpty(current.User, "unknown"))
 		return PipelineRun{Execution: &current}, nil
 	case IfBusyCancel:
 		return refuse("another execution was started right after the previous one was cancelled")
@@ -220,16 +221,16 @@ func whenBusy(pipeline Pipeline, current Execution, opts RunOptions, identity st
 
 // cancelRunning cancels the running execution and waits until it ends, so the pipeline is free to start.
 func (r Runner) cancelRunning(ctx context.Context, pipeline Pipeline, current Execution, timeout time.Duration) error {
-	log.Warnf("pipeline '%s' > cancelling execution '%s' (%s, started by %s) to start a new one", pipeline.Name, current.ID, current.Status, lo.CoalesceOrEmpty(current.User, current.Trigger))
+	log.Warnf("pipeline %s > cancelling execution '%s' (%s, started by %s) to start a new one", fmtx.Quote(pipeline.Name), current.ID, current.Status, lo.CoalesceOrEmpty(current.User, current.Trigger))
 	deadline := time.Now().Add(timeout)
 	decided, err := CancelExecution(ctx, r.Client, r.Settings, pipeline, current, timeout)
 	if err != nil {
-		return fmt.Errorf("cannot cancel execution '%s' of pipeline '%s': %w", current.ID, pipeline.Name, err)
+		return fmt.Errorf("cannot cancel execution '%s' of pipeline %s: %w", current.ID, fmtx.Quote(pipeline.Name), err)
 	}
 	_, err = AwaitExecution(ctx, r.Client, pipeline, decided.Execution, r.Settings, AwaitOptions{Until: ExecutionUntil{Mode: UntilFinished}, Timeout: max(time.Until(deadline), 0)})
 	var ended *ExecutionEndedError
 	if err != nil && !errors.As(err, &ended) {
-		return fmt.Errorf("cannot await the cancelled execution '%s' of pipeline '%s': %w", current.ID, pipeline.Name, err)
+		return fmt.Errorf("cannot await the cancelled execution '%s' of pipeline %s: %w", current.ID, fmtx.Quote(pipeline.Name), err)
 	}
 	return nil
 }

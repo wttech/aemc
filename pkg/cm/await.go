@@ -59,6 +59,12 @@ func AwaitExecution(ctx context.Context, client *Client, pipeline Pipeline, exec
 	var readErr error
 	for {
 		if readErr == nil {
+			// The state read is told before anything acts on it, e.g. a step waiting before it is advanced; an ended execution is told by the caller
+			if progress := executionProgress(*current); progress != reported && !lo.Contains(statuses.Terminal, current.Status) {
+				log.Infof("execution '%s' > %s", current.ID, progress)
+				reported = progress
+			}
+			statuses.warnUnknown(*current, warned)
 			if opts.Watch != nil {
 				if err := opts.Watch(*current); err != nil {
 					return current, err
@@ -68,11 +74,6 @@ func AwaitExecution(ctx context.Context, client *Client, pipeline Pipeline, exec
 			if err != nil || done {
 				return current, err
 			}
-			if progress := executionProgress(*current); progress != reported {
-				log.Infof("execution '%s' > %s", current.ID, progress)
-				reported = progress
-			}
-			statuses.warnUnknown(*current, warned)
 		}
 		if !time.Now().Before(deadline) {
 			return current, &AwaitTimeoutError{What: fmt.Sprintf("execution '%s' %s", current.ID, opts.Until), Timeout: opts.Timeout, Cause: readErr}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
+	"github.com/wttech/aemc/pkg/common/fmtx"
 )
 
 // ExecutionReport is what CI shows of an execution: its steps and the quality-gate metrics of each step that has them.
@@ -41,6 +42,37 @@ func (r ExecutionReport) Markdown() string {
 		}
 	}
 	return b.String()
+}
+
+// MarshalText is the report as tables, for the terminal; Markdown is the same for a CI job summary.
+func (r ExecutionReport) MarshalText() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "pipeline '%s' execution '%s', status %s\n", r.Pipeline, r.Execution.ID, r.Execution.Status)
+	if r.URL != "" {
+		b.WriteString(r.URL + "\n")
+	}
+	steps := lo.Map(r.Execution.Steps(), func(step StepState, _ int) map[string]any {
+		return map[string]any{"step": step.Label(), "status": lo.CoalesceOrEmpty(step.Status, "-"), "started": lo.CoalesceOrEmpty(formatTime(step.StartedAt), "-"), "duration": lo.CoalesceOrEmpty(formatDuration(step.Duration()), "-")}
+	})
+	b.WriteString(fmtx.TblRows("steps", false, []string{"step", "status", "started", "duration"}, steps))
+	for _, step := range r.Execution.Steps() {
+		metrics := lo.Map(r.Metrics[step.ID], func(m Metric, _ int) map[string]any {
+			return map[string]any{"metric": m.KPI, "severity": m.Severity, "actual": m.ActualValue.String(), "expected": m.Comparator + " " + m.ExpectedValue.String(), "result": metricResult(m)}
+		})
+		if len(metrics) > 0 {
+			b.WriteString(fmtx.TblRows(fmt.Sprintf("step '%s' metrics", step.Label()), false, []string{"metric", "severity", "actual", "expected", "result"}, metrics))
+		}
+	}
+	return b.String()
+}
+
+// formatTime shows a time Cloud Manager gives in the local zone, as log timestamps are; a time it cannot parse is shown as given.
+func formatTime(value string) string {
+	parsed, err := time.Parse(timeLayout, value)
+	if err != nil {
+		return value
+	}
+	return parsed.Local().Format(time.DateTime)
 }
 
 // JUnit is the report as a JUnit XML test report, which CI systems show as tests: a test case per step and per metric.

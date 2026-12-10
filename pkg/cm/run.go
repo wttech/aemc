@@ -222,10 +222,11 @@ func whenBusy(pipeline Pipeline, current Execution, opts RunOptions, identity st
 func (r Runner) cancelRunning(ctx context.Context, pipeline Pipeline, current Execution, timeout time.Duration) error {
 	log.Warnf("pipeline '%s' > cancelling execution '%s' (%s, started by %s) to start a new one", pipeline.Name, current.ID, current.Status, lo.CoalesceOrEmpty(current.User, current.Trigger))
 	deadline := time.Now().Add(timeout)
-	if _, err := CancelExecution(ctx, r.Client, r.Settings, pipeline, current, timeout); err != nil {
+	decided, err := CancelExecution(ctx, r.Client, r.Settings, pipeline, current, timeout)
+	if err != nil {
 		return fmt.Errorf("cannot cancel execution '%s' of pipeline '%s': %w", current.ID, pipeline.Name, err)
 	}
-	_, err := AwaitExecution(ctx, r.Client, pipeline, current, r.Settings, AwaitOptions{Until: ExecutionUntil{Mode: UntilFinished}, Timeout: max(time.Until(deadline), 0)})
+	_, err = AwaitExecution(ctx, r.Client, pipeline, decided.Execution, r.Settings, AwaitOptions{Until: ExecutionUntil{Mode: UntilFinished}, Timeout: max(time.Until(deadline), 0)})
 	var ended *ExecutionEndedError
 	if err != nil && !errors.As(err, &ended) {
 		return fmt.Errorf("cannot await the cancelled execution '%s' of pipeline '%s': %w", current.ID, pipeline.Name, err)

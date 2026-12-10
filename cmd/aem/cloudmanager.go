@@ -270,7 +270,11 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			} else {
 				c.executionOutput(execution, nil)
 			}
-			c.Success(fmt.Sprintf("pipeline '%s' execution '%s' is %s", pipeline.Name, execution.ID, execution.Status), run.Started)
+			message := fmt.Sprintf("pipeline '%s' execution '%s' is %s", pipeline.Name, execution.ID, execution.Status)
+			if await && until.Mode != cm.UntilFinished {
+				message = fmt.Sprintf("pipeline '%s' execution '%s' reached '%s'", pipeline.Name, execution.ID, until)
+			}
+			c.Success(message, run.Started)
 		},
 	}
 	cmd.Flags().String("ref", "", "Branch or tag to build")
@@ -465,19 +469,18 @@ func (c *CLI) cmExecutionStepCmd() *cobra.Command {
 func (c *CLI) cmExecutionSummaryCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "summary",
-		Short: "Write a Markdown summary of an execution, e.g. for a CI job summary",
-		Long: "Write a Markdown summary of an execution: its steps and their quality-gate metrics.\n" +
-			"The summary is appended to '--file', e.g. '--file \"$GITHUB_STEP_SUMMARY\"' for a GitHub Actions job summary.",
+		Short: "Summarize an execution, as tables or as Markdown for a CI job summary",
+		Long: "Summarize an execution: its steps and their quality-gate metrics.\n" +
+			"It is shown as tables; with '--file' it is appended there as Markdown, e.g. '--file \"$GITHUB_STEP_SUMMARY\"' for a GitHub Actions job summary.",
 		Run: func(cmd *cobra.Command, args []string) {
 			file, _ := cmd.Flags().GetString("file")
 			report, ok := c.executionReport(cmd)
 			if !ok {
 				return
 			}
-			markdown := report.Markdown()
 			if file == "" {
-				c.SetOutput("summary", markdown)
-			} else if err := appendFile(file, markdown); err != nil {
+				c.SetOutput("summary", report)
+			} else if err := appendFile(file, report.Markdown()); err != nil {
 				c.Error(fmt.Errorf("cannot write summary to '%s': %w", file, err))
 				return
 			}
@@ -485,7 +488,7 @@ func (c *CLI) cmExecutionSummaryCmd() *cobra.Command {
 		},
 	}
 	c.executionSelectFlags(cmd)
-	cmd.Flags().String("file", "", "File to append the summary to, else it is in the output field 'summary'")
+	cmd.Flags().String("file", "", "File to append the summary to as Markdown, else it is in the output field 'summary'")
 	return cmd
 }
 

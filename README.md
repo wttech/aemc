@@ -929,11 +929,18 @@ instance:
 
 Exactly one of `file` and `json` (or `file` and `token`) is set; the other stays empty. Keep secrets out of the config file: it only references environment variables, set e.g. in `.env` or as CI variables. The `credentials` block itself stays in the config file; environment variables fill its values but cannot add it.
 
-- `ims` tokens are obtained from Adobe IMS once per run and renewed when AEM rejects them. Grant the technical account write access, otherwise it sees no packages and cannot install any: add it to the "AEM Administrators" product profile of the environment in the Adobe Admin Console (AEM syncs the group within minutes), or to a group in AEM itself.
+- `ims` tokens are obtained from Adobe IMS once per run and renewed when AEM rejects them.
 - A `bearer` token is never renewed: when it expires, AEM Compose says so; get a new one in the AEM Developer Console.
 - With `ims` or `bearer`, TLS is always verified, regardless of `instance.http.ignore_ssl_errors`.
 - AEM as a Cloud Service is recognized by its Adobe-managed host (`author-p…-e….adobeaemcloud.com`), or by `ims` or `bearer` credentials, e.g. for a publish behind a custom domain. It has no OSGi Web Console (`/system/console`), so OSGi commands report that, and instance checks are limited to reachability and the health probe (`/system/probes/health`), which author and publish both serve.
 - The top-level `user` and `password` of an instance still work as `basic` credentials until the next major version; setting them together with `credentials` is an error.
+
+Getting an `ims` credential for an environment:
+
+1. In Cloud Manager, open the **Developer Console** of the environment, tab **Integrations**, and create a technical account. This works only while the environment runs, not while it is hibernated.
+2. Download its JSON and point `AEM_CLOUD_CREDENTIALS_FILE` at it (or put its content into `AEM_CLOUD_CREDENTIALS_JSON`, e.g. as a CI secret).
+3. Grant it write access, otherwise it sees no packages and cannot install any: in the [Adobe Admin Console](https://adminconsole.adobe.com), add the technical account (`…@techacct.adobe.com`) to the "AEM Administrators" product profile of the environment. AEM syncs the group within about 5 minutes; a group in AEM itself works too.
+4. Check it: `aem package list` on the instance lists packages.
 
 ## AEM as a Cloud Service Hibernation
 
@@ -964,6 +971,14 @@ This is experimental: Adobe offers no public API for hibernation, so AEM Compose
 - **Why it failed, in the job log:** the end of the failed step's log is shown, and a Markdown summary and a JUnit report put steps and quality-gate metrics into the CI's own views.
 - **One binary:** the same command on Linux, macOS and Windows, in GitHub Actions, GitLab CI or locally, instead of scripts around `curl` and `jq`.
 
+A release to production from CI in one command: a run someone else left on the pipeline is cancelled, the production approval is advanced as soon as it waits, and the same summary goes to the CI job.
+
+<img src="docs/demo/cloudmanager/release.gif" alt="A release to production in one command: the busy pipeline is freed, the production approval is advanced automatically and a summary of the steps is printed"/>
+
+When a build fails, the job log already says why, and the exit code tells CI what happened.
+
+<img src="docs/demo/cloudmanager/failure.gif" alt="A failed build: the end of the build log with the compilation error is shown and the command exits with 2"/>
+
 For example:
 
 ```shell
@@ -990,11 +1005,28 @@ cm:
     default: ${AEM_CM_PIPELINE_DEFAULT:-}
 ```
 
-- `oauth` is an OAuth Server-to-Server credential of an Adobe Developer Console project with the Cloud Manager API and a product profile granting a Cloud Manager role, such as Deployment Manager to run pipelines. `bearer` takes a ready access token instead (`token` or `file`, with `client_id` and `org_id`), e.g. from `aio login`, acting with your own roles; it is never renewed. As with instance credentials, the `credentials` block stays in the config file and only references environment variables.
+- `oauth` is an OAuth Server-to-Server credential, see [getting a credential](#getting-a-cloud-manager-credential). `bearer` takes a ready access token instead (`token` or `file`, with `client_id` and `org_id`), e.g. from `aio login`, acting with your own roles; it is never renewed. As with instance credentials, the `credentials` block stays in the config file and only references environment variables.
 - `--until` says what `--await` and `execution await` wait for: `finished` (the default), `waiting` (any step awaits a decision, such as an approval), `step=<action>[:<environmentType>]` (that step awaits a decision, or has already passed it), `step-finished=<action>[:<environmentType>]`, or `deploy-command=<type>:<instance>` (an AMS deploy command has passed, e.g. `detach:dispatcher1`).
 - Exit codes tell outcomes apart: 0 ok, 1 error, 2 failed, 3 cancelled, 4 timeout, 5 busy. The output field `status` holds the same (`ok`, `error`, `failed`, …), and `url` links the execution in Cloud Manager.
 - Environment variables override any key, e.g. `AEM_CM_PIPELINE_DEFAULT` for `cm.pipeline.default` (see [configuration precedence](#configuration-precedence)).
 - Statuses are judged by `cm.execution.status.*` and `cm.execution.step.status.*`, so a status Adobe adds is handled by configuration; an unknown one is logged once.
+
+### Getting a Cloud Manager credential
+
+1. In the [Adobe Developer Console](https://developer.adobe.com/console), open or create a project in the organization of the program, choose **Add API**, then **Cloud Manager** with **OAuth Server-to-Server**.
+2. Select the product profile **Cloud Manager - Deployment Manager Role** and save. Cloud Manager takes roles from these product profiles, so nothing is set in Cloud Manager itself.
+3. Copy **Client ID**, **Client secret** and **Organization ID** from the credential's page to `AEM_CM_CLIENT_ID`, `AEM_CM_CLIENT_SECRET` and `AEM_CM_ORG_ID`: into `.env` locally, into secrets in CI.
+4. Check it: `aem cm program list` shows the programs.
+
+Deployment Manager is enough for every command; give no more, as the credential lives in CI. Cloud Manager allows:
+
+| Commands | Roles |
+|---|---|
+| `pipeline run`, `execution advance`, `execution cancel` | Deployment Manager, Business Owner, Program Manager |
+| `pipeline cache-delete` | Deployment Manager |
+| `execution step log`, the log tail of a failed step | Deployment Manager, Developer |
+
+A 403 from Cloud Manager means the credential has no product profile with a role the command needs. Tokens from the AEM Developer Console (instance technical accounts, Local Development Tokens) are not accepted by Cloud Manager.
 
 ### Running pipelines from CI
 

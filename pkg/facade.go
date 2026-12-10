@@ -3,6 +3,7 @@ package pkg
 
 import (
 	"github.com/wttech/aemc/pkg/cfg"
+	"github.com/wttech/aemc/pkg/common/cix"
 	"io"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 // AEM is a facade to access AEM-related API
 type AEM struct {
 	output   io.Writer
+	ci       cix.Platform
 	config   *cfg.Config
 	project  *Project
 	baseOpts *BaseOpts
@@ -29,6 +31,7 @@ func DefaultAEM() *AEM {
 func NewAEM(config *cfg.Config) *AEM {
 	result := new(AEM)
 	result.output = os.Stdout
+	result.ci = cix.None
 	result.config = config
 	result.project = NewProject(result)
 	result.baseOpts = NewBaseOpts(result)
@@ -46,6 +49,15 @@ func (a *AEM) Output() io.Writer {
 
 func (a *AEM) SetOutput(output io.Writer) {
 	a.output = output
+}
+
+// CI is the CI service whose log markers the output carries; cix.None outside CI.
+func (a *AEM) CI() cix.Platform {
+	return a.ci
+}
+
+func (a *AEM) SetCI(platform cix.Platform) {
+	a.ci = platform
 }
 
 func (a *AEM) CommandOutput(cmd *exec.Cmd) {

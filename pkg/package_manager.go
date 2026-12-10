@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
+	"github.com/wttech/aemc/pkg/common/cix"
 	"github.com/wttech/aemc/pkg/common/filex"
 	"github.com/wttech/aemc/pkg/common/fmtx"
 	"github.com/wttech/aemc/pkg/common/httpx"
@@ -43,6 +44,7 @@ type PackageManager struct {
 	InstallHTMLEnabled        bool
 	InstallHTMLConsole        bool
 	InstallHTMLStrict         bool
+	InstallLogTailLines       int
 	SnapshotDeploySkipping    bool
 	SnapshotIgnored           bool
 	SnapshotPatterns          []string
@@ -64,6 +66,7 @@ func NewPackageManager(res *Instance) *PackageManager {
 		InstallHTMLEnabled:        cv.GetBool("instance.package.install_html.enabled"),
 		InstallHTMLConsole:        cv.GetBool("instance.package.install_html.console"),
 		InstallHTMLStrict:         cv.GetBool("instance.package.install_html.strict"),
+		InstallLogTailLines:       cv.GetInt("instance.package.install.log.tail_lines"),
 		SnapshotDeploySkipping:    cv.GetBool("instance.package.snapshot_deploy_skipping"),
 		SnapshotIgnored:           cv.GetBool("instance.package.snapshot_ignored"),
 		SnapshotPatterns:          cv.GetStringSlice("instance.package.snapshot_patterns"),
@@ -500,6 +503,15 @@ func (pm *PackageManager) interpretFail(message string) string {
 }
 
 func (pm *PackageManager) Install(remotePath string) error {
+	installLog := pm.markInstallLog()
+	err := pm.install(remotePath)
+	if err != nil {
+		installLog.report(remotePath)
+	}
+	return err
+}
+
+func (pm *PackageManager) install(remotePath string) error {
 	if pm.InstallHTMLEnabled {
 		return pm.installHTML(remotePath)
 	}
@@ -554,6 +566,8 @@ func (pm *PackageManager) installHTML(remotePath string) error {
 		defer func() { _ = htmlWriter.Flush() }()
 	}
 
+	aem := pm.instance.manager.aem
+	var consoleLines []string
 	scanner := bufio.NewScanner(response.RawBody())
 	for scanner.Scan() {
 		htmlLine := scanner.Text()
@@ -568,9 +582,14 @@ func (pm *PackageManager) installHTML(remotePath string) error {
 			if err != nil {
 				return fmt.Errorf("%s > cannot install package '%s': cannot write to HTML report file '%s'", pm.instance.IDColor(), remotePath, htmlFilePath)
 			}
+		} else if aem.CI() == cix.None {
+			_, _ = fmt.Fprintln(aem.Output(), htmlLine)
 		} else {
-			fmt.Println(htmlLine)
+			consoleLines = append(consoleLines, htmlLine)
 		}
+	}
+	if len(consoleLines) > 0 {
+		pm.logInstallHTML(remotePath, consoleLines)
 	}
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("%s > cannot install package '%s': cannot parse HTML response: %w", pm.instance.IDColor(), remotePath, err)
@@ -589,6 +608,14 @@ func (pm *PackageManager) installHTML(remotePath string) error {
 	}
 	log.Infof("%s > installed package '%s'", pm.instance.IDColor(), remotePath)
 	return nil
+}
+
+// logInstallHTML writes the install output as one collapsible section once it is complete, so that sections of
+// instances processed in parallel do not interleave.
+func (pm *PackageManager) logInstallHTML(remotePath string, lines []string) {
+	name := filepath.Base(remotePath)
+	excerpt := cix.Excerpt{Title: fmt.Sprintf("%s > package '%s' install output", pm.instance.ID(), name), Lines: lines}
+	log.WithField(cix.ExcerptField, excerpt).Infof("%s > package '%s' install output received", pm.instance.IDColor(), name)
 }
 
 func (pm *PackageManager) installParams(remotePath string) map[string]string {

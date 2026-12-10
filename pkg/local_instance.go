@@ -157,6 +157,10 @@ func (li LocalInstance) QuickstartDir() string {
 	return pathx.Canonical(fmt.Sprintf("%s/%s", li.Dir(), "crx-quickstart"))
 }
 
+func (li LocalInstance) ErrorLogFile() string {
+	return pathx.Canonical(fmt.Sprintf("%s/logs/error.log", li.QuickstartDir()))
+}
+
 func (li LocalInstance) SlingPropsFile() string {
 	return pathx.Canonical(fmt.Sprintf("%s/conf/sling.properties", li.QuickstartDir()))
 }

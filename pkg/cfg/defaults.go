@@ -163,6 +163,8 @@ func (c *Config) setDefaults() {
 	v.SetDefault("instance.package.install_html.strict", true)
 	v.SetDefault("instance.package.install_html.console", false)
 
+	v.SetDefault("instance.package.install.log.tail_lines", 2000)
+
 	v.SetDefault("instance.package.snapshot_deploy_skipping", true)
 	v.SetDefault("instance.package.snapshot_ignored", false)
 	v.SetDefault("instance.package.snapshot_patterns", []string{"**/*-SNAPSHOT.zip"})

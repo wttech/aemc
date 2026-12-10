@@ -487,6 +487,11 @@ instance:
       console: false
       # Fail on case 'installed with errors'
       strict: true
+    install:
+      # Show what a local instance wrote to its error log while a package install that failed ran
+      log:
+        # Lines kept from the end, in whole entries such as a stack trace; 0 turns it off
+        tail_lines: 2000
     # Number of changes after which the commit to the repository is performed
     install_save_threshold: 1024
     # Allows to relax dependency handling if needed
@@ -883,6 +888,8 @@ This new feature offers two distinct modes for leveraging its benefits:
    AEM_INSTANCE_PACKAGE_INSTALL_HTML_ENABLED=true AEM_INSTANCE_PACKAGE_INSTALL_HTML_CONSOLE=true aem package deploy --file my-package.zip
    ```
 
+When an install fails on a local instance, with either endpoint, AEMC shows what AEM wrote to `crx-quickstart/logs/error.log` while the install ran, as a collapsible section in CI (see [CI output](#ci-output)). The position in the log is remembered before the install and the log is read from there only after a failure, so a successful install costs nothing and nothing older than the install is shown; a log rotated in between is followed. Lines of other threads logged meanwhile are included. Of a long log, the last entries that fit in `instance.package.install.log.tail_lines` (2000 by default, `0` turns it off) are kept whole, stack traces included, and the section title says how many earlier lines were cut. Remote and AEM as a Cloud Service instances expose no log files, so nothing is shown for them.
+
 # Concepts
 
 ## Local vs Remote Instances
@@ -1072,7 +1079,7 @@ jobs:
 
 In CI, AEM Compose writes its console output the way the CI service renders it. Only the presentation changes, never what a command does.
 
-| CI service | Detected by | Errors | Long excerpts (e.g. the end of a failed Cloud Manager step's log) |
+| CI service | Detected by | Errors | Long excerpts (the end of a failed Cloud Manager step's log, the package install output of `instance.package.install_html.console`, a local instance's error log of a failed package install) |
 |---|---|---|---|
 | GitHub Actions (also Gitea and Forgejo Actions) | `GITHUB_ACTIONS=true` | `::error::` annotations | `::group::` |
 | GitLab CI | `GITLAB_CI=true` | - | collapsed `section_start` |
@@ -1083,7 +1090,8 @@ In CI, AEM Compose writes its console output the way the CI service renders it. 
 - `output.ci` (`AEM_OUTPUT_CI`) is `auto` by default; set a service name to force its markers or `none` to write none.
 - Markers are written only with `output.format: text` and logs on the console (`output.log.mode: console|both`; with `both` the log file gets them too), so `--output-format json|yml` and `--output-value` stay as they are.
 - Colors are on in a detected CI, which renders them, so logs read as on a terminal (`INFO[...]` rather than `time=... level=...`). `NO_COLOR` turns them off ([no-color.org](https://no-color.org)); `FORCE_COLOR` turns them on in a CI that is not detected but renders colors (e.g. Jenkins with the AnsiColor plugin, [force-color.org](https://force-color.org)). An explicit `output.no_color` wins over both. Progress bars appear only on a terminal.
-- A Cloud Manager step's log tail comes from the build, so on GitHub workflow commands in it are not processed (`::stop-commands::`).
+- A Cloud Manager step's log tail, a package install output and an error log come from elsewhere, so on GitHub workflow commands in them are not processed (`::stop-commands::`).
+- In CI, the package install output is written as one section once the install ends, so that instances processed in parallel do not mix their sections; outside CI it is streamed as it comes.
 - Nothing is written to `$GITHUB_STEP_SUMMARY`; use `aem cloudmanager execution summary --file "$GITHUB_STEP_SUMMARY"` for that.
 
 ## Instance ID Naming Convention

@@ -147,12 +147,14 @@ func (c *CLI) onStart() {
 	c.outputNoColor = noColor
 	color.NoColor = noColor
 
+	ciPlatform := c.ciPlatform()
+	c.aem.SetCI(ciPlatform)
 	log.SetFormatter(cix.NewFormatter(&log.TextFormatter{
 		ForceColors:     !c.outputNoColor,
 		DisableColors:   c.outputNoColor,
 		TimestampFormat: cv.GetString("log.timestamp_format"),
 		FullTimestamp:   cv.GetBool("log.full_timestamp"),
-	}, c.ciPlatform()))
+	}, ciPlatform))
 	levelName := cv.GetString("log.level")
 	level, err := log.ParseLevel(levelName)
 	if err != nil {

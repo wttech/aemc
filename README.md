@@ -71,6 +71,7 @@ Its seamless integration with Terraform, Pulumi, and Ansible enhances automation
     - [Improving performance](#improving-performance)
     - [Increasing verbosity](#increasing-verbosity)
     - [Installing content packages](#installing-content-packages)
+    - [Seeing why a package install failed](#seeing-why-a-package-install-failed)
     - [Installing packages with troubleshooting](#installing-packages-with-troubleshooting)
 - [Concepts](#concepts)
   - [Local vs Remote Instances](#local-vs-remote-instances)
@@ -129,6 +130,7 @@ Main features:
   - automatic workflow toggling - avoiding DAM asset renditions regeneration
   - advanced snapshot handling - avoiding redeploying the same package by checksum verification
   - customizable instance health checking
+  - the cause of a failed install at hand: what AEM logged during that install, shown right under the error ([details](#seeing-why-a-package-install-failed))
 - building AEM packages with:
   - source code change detection - avoiding rebuilding application when it is not needed (task `sources` of [mise](https://mise.jdx.dev/tasks/task-configuration.html#sources) or [Task](https://taskfile.dev/usage/#prevent-unnecessary-work))
 - making AEM instance backups (with restoring)
@@ -870,6 +872,27 @@ To skip the instance health check for a single AEMC command, use the following s
 AEM_INSTANCE_CHECK_SKIP=true aem package deploy --file my-package.zip
 ```
 
+### Seeing why a package install failed
+
+AEM answers a failed package install with one line, while the cause, often with a stack trace, lands in its error log. On a local instance, AEMC shows exactly what AEM logged during the failed install, right under the error, with no extra flag and without opening `crx-quickstart/logs/error.log`:
+
+```console
+$ aem package deploy --file my-package.zip
+INFO[...] local_author > installing package '/etc/packages/my-group/my-package-1.0.0.zip'
+WARN[...] local_author > error log has entries from installing package 'my-package-1.0.0.zip'
+local_author > error log while installing package 'my-package-1.0.0.zip':
+10.12.2026 10:17:44.212 *ERROR* [qtp184249454-4988] org.apache.jackrabbit.vault.packaging.impl.JcrPackageImpl Refusing to install package my-group:my-package:1.0.0: required dependencies missing: [my-group:my-dependency:[1.0.0,2.0.0)]
+ERRO[...] local_author > cannot install package '/etc/packages/my-group/my-package-1.0.0.zip'; unexpected status: Refusing to install package ...
+```
+
+In CI the lines are a collapsible section under the error annotation (see [CI output](#ci-output)).
+
+- Only lines of this install: the position in the log is remembered before the install and the log is read from there, not its last lines, so nothing older is shown and nothing logged during the install is missed. A log rotated in between is followed.
+- Free when the install succeeds: the log is read only after a failure. Works with the default JSON endpoint and the HTML one alike.
+- Whole entries: of a long log, the last entries that fit in `instance.package.install.log.tail_lines` (2000 by default, `0` turns it off) are kept, stack traces never cut at their start, and the title says how many earlier lines were cut.
+- Lines of other threads logged meanwhile are included as they are, as they may be part of the cause.
+- Remote and AEM as a Cloud Service instances expose no log files, so nothing is shown for them; neither for a local instance whose files are not on this machine, such as AEM in a container.
+
 ### Installing packages with troubleshooting
 
 Starting from version 1.4.0 (see [#177](https://github.com/wttech/aemc/pull/177)), AEMC now supports AEM package installations using an HTML report serving endpoint, similar to CRX Package Manager's. While this method may result in slightly extended installation times, it provides a comprehensive HTML report detailing the package installation process.
@@ -887,8 +910,6 @@ This new feature offers two distinct modes for leveraging its benefits:
    ```shell
    AEM_INSTANCE_PACKAGE_INSTALL_HTML_ENABLED=true AEM_INSTANCE_PACKAGE_INSTALL_HTML_CONSOLE=true aem package deploy --file my-package.zip
    ```
-
-When an install fails on a local instance, with either endpoint, AEMC shows what AEM wrote to `crx-quickstart/logs/error.log` while the install ran, as a collapsible section in CI (see [CI output](#ci-output)). The position in the log is remembered before the install and the log is read from there only after a failure, so a successful install costs nothing and nothing older than the install is shown; a log rotated in between is followed. Lines of other threads logged meanwhile are included. Of a long log, the last entries that fit in `instance.package.install.log.tail_lines` (2000 by default, `0` turns it off) are kept whole, stack traces included, and the section title says how many earlier lines were cut. Remote and AEM as a Cloud Service instances expose no log files, so nothing is shown for them.
 
 # Concepts
 

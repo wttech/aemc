@@ -24,27 +24,27 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7.0.1
         with:
           lfs: true
           fetch-depth: 0
 
       - run: git fetch --force --tags
 
-      - uses: docker/login-action@v2
+      - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: jdx/mise-action@v5.2.7
+      - uses: jdx/mise-action@v5.6.0
         with:
           version: 2026.11.6
 
-      - uses: goreleaser/goreleaser-action@v2
+      - uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
-          version: latest
+          version: v2.20.5
           args: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

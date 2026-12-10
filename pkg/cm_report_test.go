@@ -3,12 +3,14 @@ package pkg_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wttech/aemc/pkg/cm"
@@ -20,7 +22,16 @@ func TestCloudManagerExecutionReport(t *testing.T) {
 	report := f.manager.ExecutionReport(context.Background(), f.client, *f.program, *f.pipeline, fixtureExecution(t, "quality-waiting"))
 
 	assert.Contains(t, report.Markdown(), "| coverage | important | 55 | GTE 60 | failed |")
-	data, err := report.JUnit(f.manager.ExecutionSettings().Status)
+	text := report.MarshalText()
+	assert.Contains(t, text, "STEP", "the terminal shows tables")
+	assert.Regexp(t, `coverage\s+\|\s+important\s+\|\s+55\s+\|\s+GTE 60\s+\|\s+failed`, text)
+	assert.NotContains(t, text, report.URL, "the link is an output field of its own, as in every execution command")
+	data, err := json.Marshal(report)
+	require.NoError(t, err)
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(data, &fields))
+	assert.ElementsMatch(t, []string{"pipeline", "metrics"}, lo.Keys(fields), "the execution and its link are output fields of their own")
+	data, err = report.JUnit(f.manager.ExecutionSettings().Status)
 	require.NoError(t, err)
 	var suites struct {
 		Suites []struct {

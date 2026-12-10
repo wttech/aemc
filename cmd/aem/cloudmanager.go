@@ -187,6 +187,7 @@ func (c *CLI) cmPipelineCmd() *cobra.Command {
 				c.Error(err)
 				return
 			}
+			c.SetOutput("pipeline", pipeline)
 			c.Changed(fmt.Sprintf("build cache of pipeline '%s' deleted", pipeline.Name))
 		},
 	})
@@ -397,9 +398,13 @@ func (c *CLI) cmExecutionStepCmd() *cobra.Command {
 			}
 			ctx, stop := interruptible()
 			defer stop()
-			client, _, pipeline, execution, step, ok := c.selectedStep(ctx, cmd)
+			client, program, pipeline, execution, step, ok := c.selectedStep(ctx, cmd)
 			if !ok {
 				return
+			}
+			// A log written to the console is the output itself; fields after it would mix with it
+			if file != "" {
+				c.stepOutput(*program, *execution, *step)
 			}
 			address, err := client.StepLogURL(ctx, *step, name)
 			if err != nil {
@@ -431,7 +436,7 @@ func (c *CLI) cmExecutionStepCmd() *cobra.Command {
 			if file != "" {
 				c.SetOutput("file", file)
 			}
-			c.Ok(fmt.Sprintf("log of step '%s' of execution '%s' read", step.Label(), execution.ID))
+			c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' step '%s' log read", pipeline.Name, execution.ID, step.Label()))
 		},
 	}
 	c.executionSelectFlags(logCmd)
@@ -446,10 +451,11 @@ func (c *CLI) cmExecutionStepCmd() *cobra.Command {
 		Short: "Read the quality-gate metrics of a step",
 		Run: func(cmd *cobra.Command, args []string) {
 			ctx := context.Background()
-			client, _, _, execution, step, ok := c.selectedStep(ctx, cmd)
+			client, program, pipeline, execution, step, ok := c.selectedStep(ctx, cmd)
 			if !ok {
 				return
 			}
+			c.stepOutput(*program, *execution, *step)
 			metrics, err := client.StepMetrics(ctx, *step)
 			if err != nil {
 				c.Error(err)
@@ -457,7 +463,7 @@ func (c *CLI) cmExecutionStepCmd() *cobra.Command {
 			}
 			c.SetOutput("metrics", metrics.Metrics)
 			failed := lo.CountBy(metrics.Metrics, func(m cm.Metric) bool { return m.Failed() })
-			c.Ok(fmt.Sprintf("metrics of step '%s' of execution '%s' read (%d, failed: %d)", step.Label(), execution.ID, len(metrics.Metrics), failed))
+			c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' step '%s' metrics read (%d, failed: %d)", pipeline.Name, execution.ID, step.Label(), len(metrics.Metrics), failed))
 		},
 	}
 	c.executionSelectFlags(metricsCmd)
@@ -480,11 +486,15 @@ func (c *CLI) cmExecutionSummaryCmd() *cobra.Command {
 			}
 			if file == "" {
 				c.SetOutput("summary", report)
-			} else if err := appendFile(file, report.Markdown()); err != nil {
+				c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' summarized", report.Pipeline, report.Execution.ID))
+				return
+			}
+			if err := appendFile(file, report.Markdown()); err != nil {
 				c.Error(fmt.Errorf("cannot write summary to '%s': %w", file, err))
 				return
 			}
-			c.Ok(fmt.Sprintf("summary of execution '%s' written", report.Execution.ID))
+			c.SetOutput("file", file)
+			c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' summary appended to '%s'", report.Pipeline, report.Execution.ID, file))
 		},
 	}
 	c.executionSelectFlags(cmd)
@@ -513,7 +523,7 @@ func (c *CLI) cmExecutionReportCmd() *cobra.Command {
 				return
 			}
 			c.SetOutput("file", file)
-			c.Ok(fmt.Sprintf("JUnit report of execution '%s' written", report.Execution.ID))
+			c.Ok(fmt.Sprintf("pipeline '%s' execution '%s' JUnit report written to '%s'", report.Pipeline, report.Execution.ID, file))
 		},
 	}
 	c.executionSelectFlags(cmd)
@@ -533,6 +543,8 @@ func (c *CLI) executionReport(cmd *cobra.Command) (cm.ExecutionReport, bool) {
 		c.Error(fmt.Errorf("pipeline '%s' runs no execution; name one with '--execution'", pipeline.Name))
 		return cm.ExecutionReport{}, false
 	}
+	c.executionURL(*program, *execution)
+	c.SetOutput("execution", execution)
 	return c.aem.CloudManager().ExecutionReport(ctx, client, *program, *pipeline, *execution), true
 }
 
@@ -783,6 +795,13 @@ func (c *CLI) executionURL(program cm.Program, execution cm.Execution) {
 		c.SetOutput("url", url)
 		log.Infof("execution '%s' > see %s", execution.ID, url)
 	}
+}
+
+// stepOutput sets the execution, the step and the link, as every command on a step does.
+func (c *CLI) stepOutput(program cm.Program, execution cm.Execution, step cm.StepState) {
+	c.executionURL(program, execution)
+	c.SetOutput("execution", execution)
+	c.SetOutput("step", step)
 }
 
 // executionOutput sets the execution and its steps, also when awaiting it failed; it tells whether there was an error.

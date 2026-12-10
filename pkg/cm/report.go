@@ -13,11 +13,12 @@ import (
 )
 
 // ExecutionReport is what CI shows of an execution: its steps and the quality-gate metrics of each step that has them.
+// The execution and its link are output fields of their own, so the report leaves them out of JSON and YAML.
 type ExecutionReport struct {
-	Pipeline  string
-	Execution Execution
-	URL       string
-	Metrics   map[string][]Metric // by step ID
+	Pipeline  string              `json:"pipeline" yaml:"pipeline"`
+	Execution Execution           `json:"-" yaml:"-"`
+	URL       string              `json:"-" yaml:"-"`
+	Metrics   map[string][]Metric `json:"metrics,omitempty" yaml:"metrics,omitempty"` // by step ID
 }
 
 // Markdown is the report as a CI job summary, e.g. for '$GITHUB_STEP_SUMMARY'.
@@ -44,13 +45,10 @@ func (r ExecutionReport) Markdown() string {
 	return b.String()
 }
 
-// MarshalText is the report as tables, for the terminal; Markdown is the same for a CI job summary.
+// MarshalText is the report as tables, for the terminal; the execution and its link are output fields of their own, as
+// in every execution command. Markdown is the same report for a CI job summary.
 func (r ExecutionReport) MarshalText() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "pipeline '%s' execution '%s', status %s\n", r.Pipeline, r.Execution.ID, r.Execution.Status)
-	if r.URL != "" {
-		b.WriteString(r.URL + "\n")
-	}
 	steps := lo.Map(r.Execution.Steps(), func(step StepState, _ int) map[string]any {
 		return map[string]any{"step": step.Label(), "status": lo.CoalesceOrEmpty(step.Status, "-"), "started": lo.CoalesceOrEmpty(formatTime(step.StartedAt), "-"), "duration": lo.CoalesceOrEmpty(formatDuration(step.Duration()), "-")}
 	})

@@ -71,6 +71,7 @@ Its seamless integration with Terraform, Pulumi, and Ansible enhances automation
     - [Improving performance](#improving-performance)
     - [Increasing verbosity](#increasing-verbosity)
     - [Installing content packages](#installing-content-packages)
+    - [Seeing why a package install failed](#seeing-why-a-package-install-failed)
     - [Installing packages with troubleshooting](#installing-packages-with-troubleshooting)
 - [Concepts](#concepts)
   - [Local vs Remote Instances](#local-vs-remote-instances)
@@ -129,6 +130,7 @@ Main features:
   - automatic workflow toggling - avoiding DAM asset renditions regeneration
   - advanced snapshot handling - avoiding redeploying the same package by checksum verification
   - customizable instance health checking
+  - the cause of a failed install at hand: what AEM logged during that install, shown right under the error ([details](#seeing-why-a-package-install-failed))
 - building AEM packages with:
   - source code change detection - avoiding rebuilding application when it is not needed (task `sources` of [mise](https://mise.jdx.dev/tasks/task-configuration.html#sources) or [Task](https://taskfile.dev/usage/#prevent-unnecessary-work))
 - making AEM instance backups (with restoring)
@@ -487,6 +489,12 @@ instance:
       console: false
       # Fail on case 'installed with errors'
       strict: true
+    install:
+      # Show what a local instance wrote to its error log while a package install that failed ran
+      log:
+        enabled: true
+        # Lines kept from the end, in whole entries such as a stack trace
+        tail_lines: 2000
     # Number of changes after which the commit to the repository is performed
     install_save_threshold: 1024
     # Allows to relax dependency handling if needed
@@ -865,6 +873,28 @@ To skip the instance health check for a single AEMC command, use the following s
 AEM_INSTANCE_CHECK_SKIP=true aem package deploy --file my-package.zip
 ```
 
+### Seeing why a package install failed
+
+AEM answers a failed package install with one line, while the cause, often with a stack trace, lands in its error log. On a local instance, AEMC shows exactly what AEM logged during the failed install, right under the error, with no extra flag and without opening `crx-quickstart/logs/error.log`:
+
+```console
+$ aem package deploy --file my-package.zip
+INFO[...] local_author > installing package '/etc/packages/my-group/my-package-1.0.0.zip'
+WARN[...] local_author > error log has entries from installing package 'my-package-1.0.0.zip'
+local_author > error log while installing package 'my-package-1.0.0.zip':
+10.12.2026 10:17:44.212 *ERROR* [qtp184249454-4988] org.apache.jackrabbit.vault.packaging.impl.JcrPackageImpl Refusing to install package my-group:my-package:1.0.0: required dependencies missing: [my-group:my-dependency:[1.0.0,2.0.0)]
+ERRO[...] local_author > cannot install package '/etc/packages/my-group/my-package-1.0.0.zip'; unexpected status: Refusing to install package ...
+```
+
+In CI the lines are a collapsible section under the error annotation (see [CI output](#ci-output)).
+
+- Only lines of this install: the position in the log is remembered before the install and the log is read from there, not its last lines, so nothing older is shown and nothing logged during the install is missed. A log rotated in between is followed.
+- On by default; `instance.package.install.log.enabled: false` turns it off.
+- Free when the install succeeds: the log is read only after a failure. Works with the default JSON endpoint and the HTML one alike.
+- Whole entries: of a long log, the last entries that fit in `instance.package.install.log.tail_lines` (2000 by default) are kept, stack traces never cut at their start, and the title says how many earlier lines were cut.
+- Lines of other threads logged meanwhile are included as they are, as they may be part of the cause.
+- Remote and AEM as a Cloud Service instances expose no log files, so nothing is shown for them; neither for a local instance whose files are not on this machine, such as AEM in a container.
+
 ### Installing packages with troubleshooting
 
 Starting from version 1.4.0 (see [#177](https://github.com/wttech/aemc/pull/177)), AEMC now supports AEM package installations using an HTML report serving endpoint, similar to CRX Package Manager's. While this method may result in slightly extended installation times, it provides a comprehensive HTML report detailing the package installation process.
@@ -1072,7 +1102,7 @@ jobs:
 
 In CI, AEM Compose writes its console output the way the CI service renders it. Only the presentation changes, never what a command does.
 
-| CI service | Detected by | Errors | Long excerpts (e.g. the end of a failed Cloud Manager step's log) |
+| CI service | Detected by | Errors | Long excerpts (the end of a failed Cloud Manager step's log, the package install output of `instance.package.install_html.console`, a local instance's error log of a failed package install) |
 |---|---|---|---|
 | GitHub Actions (also Gitea and Forgejo Actions) | `GITHUB_ACTIONS=true` | `::error::` annotations | `::group::` |
 | GitLab CI | `GITLAB_CI=true` | - | collapsed `section_start` |
@@ -1083,7 +1113,8 @@ In CI, AEM Compose writes its console output the way the CI service renders it. 
 - `output.ci` (`AEM_OUTPUT_CI`) is `auto` by default; set a service name to force its markers or `none` to write none.
 - Markers are written only with `output.format: text` and logs on the console (`output.log.mode: console|both`; with `both` the log file gets them too), so `--output-format json|yml` and `--output-value` stay as they are.
 - Colors are on in a detected CI, which renders them, so logs read as on a terminal (`INFO[...]` rather than `time=... level=...`). `NO_COLOR` turns them off ([no-color.org](https://no-color.org)); `FORCE_COLOR` turns them on in a CI that is not detected but renders colors (e.g. Jenkins with the AnsiColor plugin, [force-color.org](https://force-color.org)). An explicit `output.no_color` wins over both. Progress bars appear only on a terminal.
-- A Cloud Manager step's log tail comes from the build, so on GitHub workflow commands in it are not processed (`::stop-commands::`).
+- A Cloud Manager step's log tail, a package install output and an error log come from elsewhere, so on GitHub workflow commands in them are not processed (`::stop-commands::`).
+- In CI, the package install output is written as one section once the install ends, so that instances processed in parallel do not mix their sections; outside CI it is streamed as it comes.
 - Nothing is written to `$GITHUB_STEP_SUMMARY`; use `aem cloudmanager execution summary --file "$GITHUB_STEP_SUMMARY"` for that.
 
 ## Instance ID Naming Convention

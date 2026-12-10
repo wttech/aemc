@@ -64,7 +64,8 @@ func TestReadSinceRotatedFileGone(t *testing.T) {
 	writeFile(t, file, "before\n")
 	mark, err := MarkFile(file)
 	require.NoError(t, err)
-	require.NoError(t, os.Remove(file))
+	// Moved away rather than deleted: a deleted file's inode may be reused by the new file, see Mark.
+	require.NoError(t, os.Rename(file, filepath.Join(t.TempDir(), "error.log.archived")))
 	writeFile(t, file, "during 2\n")
 
 	lines, complete := readSince(t, mark)

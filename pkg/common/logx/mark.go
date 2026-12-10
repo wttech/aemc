@@ -14,7 +14,8 @@ import (
 
 // Mark is the position in a log file up to which it was written at some moment. It keeps the file's identity, so
 // that a file rotated since (renamed and replaced by a new one) is told apart from one that grew, the way log
-// shippers track files by inode and offset.
+// shippers track files by inode and offset. Like them, it cannot tell a file deleted and recreated whose new file
+// got the old inode back from one that grew; log rotation renames files, which keeps their inodes taken.
 type Mark struct {
 	File string
 	Size int64

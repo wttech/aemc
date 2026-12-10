@@ -70,6 +70,8 @@ type DecideOptions struct {
 	StepID string
 	// OverrideMetrics allows advancing a quality gate by overriding its failed important metrics.
 	OverrideMetrics bool
+	// ScheduleAt sets when a waiting schedule step deploys; zero deploys immediately.
+	ScheduleAt time.Time
 	// Body replaces the body aemc derives from the step's action, for an Adobe change before an aemc release.
 	Body map[string]any
 }
@@ -266,12 +268,16 @@ func (s Statuses) over(execution Execution) bool {
 	return lo.Contains(s.Terminal, execution.Status) || lo.Contains(s.Cancelled, execution.Status)
 }
 
-// decisionRequest is the link and body of a decision, which depend on the step's action, as in Adobe's own SDK.
+// decisionRequest is the link and body of a decision, which depend on the step's action, as Adobe's API guide "Advancing and
+// Cancelling Steps" defines them; the managed step of AMS, which the guide omits, as Adobe's own SDK sends it.
 func decisionRequest(ctx context.Context, client *Client, statuses Statuses, step StepState, opts DecideOptions) (string, map[string]any, error) {
 	waiting := lo.Contains(statuses.StepWaiting, step.Status)
 	pausedDeploy := waiting && step.Action == ActionDeploy
 	if opts.Body != nil {
 		return lo.Ternary(opts.Decision == DecisionAdvance || pausedDeploy, relAdvance, relCancel), opts.Body, nil
+	}
+	if !opts.ScheduleAt.IsZero() && (opts.Decision != DecisionAdvance || step.Action != ActionSchedule) {
+		return "", nil, fmt.Errorf("a time to deploy at applies to advancing a schedule step, not to step '%s'", step.Label())
 	}
 	if opts.Decision == DecisionCancel {
 		switch {
@@ -295,7 +301,7 @@ func decisionRequest(ctx context.Context, client *Client, statuses Statuses, ste
 	case ActionDeploy:
 		return relAdvance, map[string]any{"resume": true}, nil
 	case ActionSchedule:
-		return "", nil, fmt.Errorf("step '%s' waits for a schedule, which is set in Cloud Manager", step.Label())
+		return scheduleRequest(step, opts.ScheduleAt)
 	}
 	metrics, err := client.StepMetrics(ctx, step)
 	if err != nil {
@@ -309,6 +315,17 @@ func decisionRequest(ctx context.Context, client *Client, statuses Statuses, ste
 		return "", nil, fmt.Errorf("step '%s' waits for its failed important metrics to be overridden: %s; add '--override-metrics' to override them", step.Label(), metricLabels(blocking))
 	}
 	return relAdvance, map[string]any{"metrics": lo.Map(blocking, func(m Metric, _ int) map[string]any { return m.overridden() })}, nil
+}
+
+// scheduleRequest sets when a waiting schedule step deploys: immediately when at is zero, else at that time.
+func scheduleRequest(step StepState, at time.Time) (string, map[string]any, error) {
+	if at.IsZero() {
+		return relAdvance, map[string]any{"type": "IMMEDIATE"}, nil
+	}
+	if !at.After(time.Now()) {
+		return "", nil, fmt.Errorf("step '%s' cannot be scheduled at %s, which has passed", step.Label(), at.Format(time.RFC3339))
+	}
+	return relAdvance, map[string]any{"type": "SCHEDULED", "schedule": at.UTC().Format("2006-01-02T15:04:05.000Z")}, nil
 }
 
 // Decided is the past tense of a decision, for messages.

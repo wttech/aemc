@@ -47,6 +47,9 @@
           },
           "http://ns.adobe.com/adobecloud/rel/pipeline/cancel": {
             "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/3/cancel"
+          },
+          "http://ns.adobe.com/adobecloud/rel/pipeline/advance": {
+            "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/3/advance"
           }
         }
       },

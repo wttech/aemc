@@ -72,8 +72,27 @@ func TestCloudManagerAdvanceRefusals(t *testing.T) {
 	assert.ErrorContains(t, err, "has no step 'managed'")
 	_, err = f.decide(t, "approval-rejected", cm.DecideOptions{Decision: cm.DecisionAdvance, Step: step(t, "approval")})
 	assert.Equal(t, cm.ExitStatusCancelled, exitStatus(err), "a rejected approval cannot be given")
-	_, err = f.decide(t, "schedule-waiting", cm.DecideOptions{Decision: cm.DecisionAdvance})
-	assert.ErrorContains(t, err, "set in Cloud Manager")
+	_, err = f.decide(t, "schedule-waiting", cm.DecideOptions{Decision: cm.DecisionAdvance, ScheduleAt: time.Now().Add(-time.Minute)})
+	assert.ErrorContains(t, err, "which has passed")
+	_, err = f.decide(t, "approval-waiting", cm.DecideOptions{Decision: cm.DecisionAdvance, ScheduleAt: time.Now().Add(time.Hour)})
+	assert.ErrorContains(t, err, "applies to advancing a schedule step, not to step 'approval:prod'")
+}
+
+// Bodies as Adobe's API guide "Advancing and Cancelling Steps" defines them.
+func TestCloudManagerAdvanceSchedule(t *testing.T) {
+	t.Parallel()
+	advance := "PUT " + cmStepPath("3") + "/advance"
+	f := newCMFixture(t, map[string][]cmReply{advance: {{status: http.StatusAccepted}}})
+
+	decided, err := f.decide(t, "schedule-waiting", cm.DecideOptions{Decision: cm.DecisionAdvance, Step: step(t, "schedule")})
+	require.NoError(t, err)
+	assert.True(t, decided.Changed)
+	assert.JSONEq(t, `{"type": "IMMEDIATE"}`, f.fake.bodiesOf(advance)[0], "without a time, the deployment starts now")
+
+	at := time.Date(2099, 12, 24, 18, 0, 0, 0, time.FixedZone("CET", 3600))
+	_, err = f.decide(t, "schedule-waiting", cm.DecideOptions{Decision: cm.DecisionAdvance, ScheduleAt: at})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"type": "SCHEDULED", "schedule": "2099-12-24T17:00:00.000Z"}`, f.fake.bodiesOf(advance)[1])
 }
 
 func TestCloudManagerAdvanceQualityGate(t *testing.T) {

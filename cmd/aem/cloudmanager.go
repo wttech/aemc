@@ -640,7 +640,7 @@ func (c *CLI) cmExecutionDecisionCmd(decision string) *cobra.Command {
 	}[decision]
 	long := map[string]string{
 		cm.DecisionAdvance: "Let the waiting step of an execution go on: approve, start a managed deployment, resume a paused deployment,\n" +
-			"or override the failed important metrics of a quality gate with '--override-metrics'.\n" +
+			"deploy a scheduled one now or at a time with '--at', or override the failed important metrics of a quality gate with '--override-metrics'.\n" +
 			"With '--step' the command checks which step waits and is safe to repeat: a step already advanced is reported unchanged.",
 		cm.DecisionCancel: "Stop an execution at its current step: reject an approval, stop a paused deployment, or cancel a running step.\n" +
 			"An execution that is over, or a pipeline that runs none with '--current', is reported unchanged, so the command is safe to repeat.",
@@ -661,6 +661,14 @@ func (c *CLI) cmExecutionDecisionCmd(decision string) *cobra.Command {
 			}
 			if decision == cm.DecisionAdvance {
 				opts.OverrideMetrics, _ = cmd.Flags().GetBool("override-metrics")
+				if value, _ := cmd.Flags().GetString("at"); value != "" {
+					at, err := time.Parse(time.RFC3339, value)
+					if err != nil {
+						c.Error(fmt.Errorf("flag 'at' must be a time like '2026-12-24T18:00:00+01:00': %w", err))
+						return
+					}
+					opts.ScheduleAt = at
+				}
 			}
 			if cmd.Flag("input-string").Changed || cmd.Flag("input-file").Changed {
 				if err := c.ReadInput(&opts.Body); err != nil {
@@ -704,6 +712,7 @@ func (c *CLI) cmExecutionDecisionCmd(decision string) *cobra.Command {
 	cmd.Flags().String("step", "", "Step expected to be decided: <action>[:<environmentType>], e.g. 'approval' or 'deploy:prod'")
 	if decision == cm.DecisionAdvance {
 		cmd.Flags().Bool("override-metrics", false, "Override the failed important metrics of a waiting quality gate")
+		cmd.Flags().String("at", "", "When a waiting schedule step deploys, e.g. '2026-12-24T18:00:00+01:00'; without it, immediately")
 	} else {
 		cmd.Flags().Duration("timeout", 0, "Without '--step', how long to wait for a step to run when none does yet (default 'cm.execution.cancel_timeout')")
 	}

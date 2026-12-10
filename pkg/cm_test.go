@@ -492,13 +492,13 @@ func TestCloudManagerRefGuard(t *testing.T) {
 	})
 	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
 	execution, err := f.manager.AwaitExecution(context.Background(), f.client, *f.pipeline, cm.Execution{ID: "500"}, cm.AwaitOptions{
-		Until: cm.ExecutionUntil{Mode: cm.UntilStepFinished, Step: cm.StepSelector{Action: "deploy", EnvironmentType: "dev"}}, Timeout: time.Minute, Watch: guard.Watch,
+		Until: cm.ExecutionUntil{Mode: cm.UntilFinished}, Timeout: time.Minute, Watch: guard.Watch,
 	})
 	require.NoError(t, err)
 	guard.Finish(execution)
 	assert.True(t, guard.Restored())
 	patches := f.fake.bodiesOf("PATCH " + cmPipelinePath)
-	require.Len(t, patches, 1, "the ref is restored once, after the build took the code")
+	require.Len(t, patches, 1, "the ref is restored once, after the execution ended, as Cloud Manager refuses changes to a running pipeline")
 	assert.Contains(t, patches[0], `"branch":"main"`)
 }
 
@@ -529,14 +529,19 @@ func TestCloudManagerRefGuardMismatchKeepsOthersChange(t *testing.T) {
 	assert.Zero(t, f.fake.count("PATCH "+cmPipelinePath), "someone else set the ref meanwhile; restoring would undo it")
 }
 
-func TestCloudManagerRefGuardNotRestoredBeforeBuild(t *testing.T) {
+func TestCloudManagerRefGuardNotRestoredWhileRunning(t *testing.T) {
 	t.Parallel()
-	f := newCMFixture(t, map[string][]cmReply{"PATCH " + cmPipelinePath: {{file: "program/1/pipeline/10"}}})
+	f := newCMFixture(t, map[string][]cmReply{
+		"PATCH " + cmPipelinePath:         {{file: "program/1/pipeline/10"}},
+		"GET " + cmExecutionPath + "/500": executionReplies("building-release", "deploying-release", "deploying-release"),
+	})
 	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
-	notStarted := cm.Execution{ID: "500", Status: "RUNNING"}
-	require.NoError(t, guard.Watch(notStarted))
-	guard.Finish(&notStarted)
-	assert.False(t, guard.Restored(), "restoring before the build took the code would build the previous ref")
+	execution, err := f.manager.AwaitExecution(context.Background(), f.client, *f.pipeline, cm.Execution{ID: "500"}, cm.AwaitOptions{
+		Until: cm.ExecutionUntil{Mode: cm.UntilStepFinished, Step: cm.StepSelector{Action: "build"}}, Timeout: time.Minute, Watch: guard.Watch,
+	})
+	require.NoError(t, err)
+	guard.Finish(execution)
+	assert.False(t, guard.Restored(), "Cloud Manager refuses changes to a pipeline while its execution runs, even after the build")
 	assert.Zero(t, f.fake.count("PATCH "+cmPipelinePath))
 }
 
@@ -601,8 +606,8 @@ func inMemoryExecution(status string, steps ...cm.StepState) cm.Execution {
 	return execution
 }
 
-func builtExecution() cm.Execution {
-	return inMemoryExecution("RUNNING", cm.StepState{Action: "build", Status: "FINISHED", Branch: "release/1.2"})
+func endedExecution() cm.Execution {
+	return inMemoryExecution("FINISHED", cm.StepState{Action: "build", Status: "FINISHED", Branch: "release/1.2"})
 }
 
 func TestCloudManagerRefGuardRestoresAfterInterruption(t *testing.T) {
@@ -611,7 +616,7 @@ func TestCloudManagerRefGuardRestoresAfterInterruption(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	guard := f.manager.NewRefGuard(ctx, f.client, *f.pipeline, "release/1.2", "main")
 	cancel() // the CI job was cancelled
-	execution := builtExecution()
+	execution := endedExecution()
 	guard.Finish(&execution)
 	assert.True(t, guard.Restored(), "an interruption must not leave the pipeline at the temporary ref")
 }
@@ -620,19 +625,19 @@ func TestCloudManagerRefGuardFinishReadsAgain(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{
 		"PATCH " + cmPipelinePath:         {{file: "program/1/pipeline/10"}},
-		"GET " + cmExecutionPath + "/500": executionReplies("deploying-release"),
+		"GET " + cmExecutionPath + "/500": executionReplies("finished"),
 	})
 	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
 	lastRead := inMemoryExecution("RUNNING", cm.StepState{Action: "build", Status: "RUNNING"})
 	guard.Finish(&lastRead)
-	assert.True(t, guard.Restored(), "the build may have finished since the last read")
+	assert.True(t, guard.Restored(), "the execution may have ended since the last read")
 }
 
 func TestCloudManagerRefGuardRetriesFailedRestore(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"PATCH " + cmPipelinePath: {{status: http.StatusConflict}, {file: "program/1/pipeline/10"}}})
 	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
-	execution := builtExecution()
+	execution := endedExecution()
 	require.NoError(t, guard.Watch(execution))
 	assert.False(t, guard.Restored())
 	guard.Finish(&execution)
@@ -640,11 +645,11 @@ func TestCloudManagerRefGuardRetriesFailedRestore(t *testing.T) {
 	assert.Equal(t, 2, f.fake.count("PATCH "+cmPipelinePath))
 }
 
-func TestCloudManagerRefGuardKeepsChangeAfterBuild(t *testing.T) {
+func TestCloudManagerRefGuardKeepsChangeMeanwhile(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{"GET " + cmPipelinePath: {{file: "program/1/pipeline/10-changed"}}})
 	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
-	execution := builtExecution()
+	execution := endedExecution()
 	require.NoError(t, guard.Watch(execution))
 	guard.Finish(&execution)
 	assert.False(t, guard.Restored())
@@ -723,6 +728,28 @@ func TestCloudManagerAwaitStopsOnTokenFailure(t *testing.T) {
 	assert.ErrorIs(t, err, cm.ErrToken)
 	assert.NotEqual(t, cm.ExitStatusTimeout, exitStatus(err), "credentials that are refused will not pass")
 	assert.Less(t, time.Since(started), 10*time.Second)
+}
+
+func TestCloudManagerCredentialsFromEnvironment(t *testing.T) {
+	// no t.Parallel: it sets environment variables
+	fake := newFakeCloudManager(t, nil)
+	aem := fake.aem(t)
+	v := aem.Config().Values()
+	v.Set("cm.credentials", nil)
+	for _, name := range []string{"AEM_CM_CLIENT_ID", "AEM_CM_CLIENT_SECRET", "AEM_CM_ORG_ID"} {
+		t.Setenv(name, "")
+	}
+	_, err := aem.CloudManager().Client()
+	assert.ErrorContains(t, err, "set 'cm.credentials' or the variables AEM_CM_CLIENT_ID, AEM_CM_CLIENT_SECRET, AEM_CM_ORG_ID")
+
+	t.Setenv("AEM_CM_CLIENT_ID", "client")
+	_, err = aem.CloudManager().Client()
+	assert.ErrorContains(t, err, "client_secret", "a partial set of variables names what is missing")
+
+	t.Setenv("AEM_CM_CLIENT_SECRET", "secret")
+	t.Setenv("AEM_CM_ORG_ID", "ORG@AdobeOrg")
+	_, err = aem.CloudManager().Client()
+	assert.NoError(t, err, "a CI job or an ad hoc call needs no aem.yml")
 }
 
 func TestCloudManagerPagingEndsOnRepeatedPage(t *testing.T) {

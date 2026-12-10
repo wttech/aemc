@@ -36,7 +36,11 @@ func NewAutoAdvancer(ctx context.Context, client *Client, statuses Statuses, pip
 }
 
 // Watch is an AwaitOptions.Watch.
+// A nil AutoAdvancer advances nothing.
 func (a *AutoAdvancer) Watch(execution Execution) error {
+	if a == nil {
+		return nil
+	}
 	for _, step := range execution.Steps() {
 		if a.advanced[step.ID] || !lo.Contains(a.statuses.StepWaiting, step.Status) || !lo.SomeBy(a.steps, func(s StepSelector) bool { return s.Matches(step) }) {
 			continue
@@ -54,6 +58,11 @@ func (a *AutoAdvancer) Watch(execution Execution) error {
 		}
 	}
 	return nil
+}
+
+// Advanced tells whether any step was advanced, so the command changed the execution.
+func (a *AutoAdvancer) Advanced() bool {
+	return a != nil && len(a.advanced) > 0
 }
 
 // selectorsOverlap tells whether two selectors may select the same step.

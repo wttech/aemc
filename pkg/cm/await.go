@@ -8,6 +8,7 @@ import (
 
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
+	"github.com/wttech/aemc/pkg/common/fmtx"
 )
 
 // Statuses are the configured status sets of executions and their steps, so a status Adobe adds is judged by configuration, not by code.
@@ -123,7 +124,7 @@ func (s Statuses) warnUnknown(execution Execution, warned map[string]bool) {
 func AwaitStart(ctx context.Context, client *Client, pipeline Pipeline, settings ExecutionSettings, timeout time.Duration) (*Execution, error) {
 	interval := settings.Interval
 	deadline := time.Now().Add(timeout)
-	log.Infof("pipeline '%s' > awaiting an execution to start", pipeline.Name)
+	log.Infof("pipeline %s > awaiting an execution to start", fmtx.Quote(pipeline.Name))
 	var readErr error
 	for {
 		readCtx, cancel := readContext(ctx, deadline, client.RequestTimeout())
@@ -131,23 +132,23 @@ func AwaitStart(ctx context.Context, client *Client, pipeline Pipeline, settings
 		cancel()
 		switch {
 		case err == nil && current != nil:
-			log.Infof("pipeline '%s' > execution '%s' started (trigger %s)", pipeline.Name, current.ID, current.Trigger)
+			log.Infof("pipeline %s > execution '%s' started (trigger %s)", fmtx.Quote(pipeline.Name), current.ID, current.Trigger)
 			return current, nil
 		case err == nil:
 			readErr = nil
 		case ctx.Err() != nil:
-			return nil, fmt.Errorf("awaiting pipeline '%s' to start interrupted", pipeline.Name)
+			return nil, fmt.Errorf("awaiting pipeline %s to start interrupted", fmtx.Quote(pipeline.Name))
 		case !Transient(err):
 			return nil, err
 		default:
-			log.Warnf("pipeline '%s' > cannot read its execution, trying again: %s", pipeline.Name, err)
+			log.Warnf("pipeline %s > cannot read its execution, trying again: %s", fmtx.Quote(pipeline.Name), err)
 			readErr = err
 		}
 		if !time.Now().Before(deadline) {
-			return nil, &AwaitTimeoutError{What: fmt.Sprintf("pipeline '%s' start", pipeline.Name), Timeout: timeout, Cause: readErr}
+			return nil, &AwaitTimeoutError{What: fmt.Sprintf("pipeline %s start", fmtx.Quote(pipeline.Name)), Timeout: timeout, Cause: readErr}
 		}
 		if err := pause(ctx, min(interval, time.Until(deadline))); err != nil {
-			return nil, fmt.Errorf("awaiting pipeline '%s' to start interrupted", pipeline.Name)
+			return nil, fmt.Errorf("awaiting pipeline %s to start interrupted", fmtx.Quote(pipeline.Name))
 		}
 	}
 }

@@ -48,20 +48,20 @@ func (r ExecutionReport) Markdown() string {
 // MarshalText is the report as tables, for the terminal; the execution and its link are output fields of their own, as
 // in every execution command. Markdown is the same report for a CI job summary.
 func (r ExecutionReport) MarshalText() string {
-	var b strings.Builder
 	steps := lo.Map(r.Execution.Steps(), func(step StepState, _ int) map[string]any {
 		return map[string]any{"step": step.Label(), "status": lo.CoalesceOrEmpty(step.Status, "-"), "started": lo.CoalesceOrEmpty(formatTime(step.StartedAt), "-"), "duration": lo.CoalesceOrEmpty(formatDuration(step.Duration()), "-")}
 	})
-	b.WriteString(fmtx.TblRows("steps", false, []string{"step", "status", "started", "duration"}, steps))
+	tables := []string{fmtx.TblRows("steps", false, []string{"step", "status", "started", "duration"}, steps)}
 	for _, step := range r.Execution.Steps() {
 		metrics := lo.Map(r.Metrics[step.ID], func(m Metric, _ int) map[string]any {
 			return map[string]any{"metric": m.KPI, "severity": m.Severity, "actual": m.ActualValue.String(), "expected": m.Comparator + " " + m.ExpectedValue.String(), "result": metricResult(m)}
 		})
 		if len(metrics) > 0 {
-			b.WriteString(fmtx.TblRows(fmt.Sprintf("step '%s' metrics", step.Label()), false, []string{"metric", "severity", "actual", "expected", "result"}, metrics))
+			tables = append(tables, fmtx.TblRows(fmt.Sprintf("step '%s' metrics", step.Label()), false, []string{"metric", "severity", "actual", "expected", "result"}, metrics))
 		}
 	}
-	return b.String()
+	// one blank line between tables, none around them, as the output field adds its own spacing
+	return strings.Join(lo.Map(tables, func(table string, _ int) string { return strings.Trim(table, "\n") }), "\n\n")
 }
 
 // formatTime shows a time Cloud Manager gives in the local zone, as log timestamps are; a time it cannot parse is shown as given.
@@ -76,7 +76,7 @@ func formatTime(value string) string {
 // JUnit is the report as a JUnit XML test report, which CI systems show as tests: a test case per step and per metric.
 // A failed step, and a failed metric that is not informational nor overridden, is a failure; a step that did not run is skipped.
 func (r ExecutionReport) JUnit(statuses Statuses) ([]byte, error) {
-	suite := junitSuite{Name: fmt.Sprintf("Cloud Manager pipeline '%s' execution %s", r.Pipeline, r.Execution.ID)}
+	suite := junitSuite{Name: fmt.Sprintf("Cloud Manager pipeline %s execution %s", fmtx.Quote(r.Pipeline), r.Execution.ID)}
 	if created := r.Execution.CreatedTime(); !created.IsZero() {
 		suite.Timestamp = created.UTC().Format("2006-01-02T15:04:05") // ISO 8601 without a zone, as the JUnit schema expects
 	}

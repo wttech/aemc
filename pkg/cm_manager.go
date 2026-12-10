@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
 	"github.com/wttech/aemc/pkg/cm"
+	"github.com/wttech/aemc/pkg/common/fmtx"
 	"github.com/wttech/aemc/pkg/ims"
 	"golang.org/x/oauth2"
 )
@@ -65,12 +67,14 @@ func (m *CloudManager) Client() (*cm.Client, error) {
 func (m *CloudManager) credentials() (cm.Credentials, error) {
 	cv := m.aem.config.Values()
 	const key = "cm.credentials"
-	if !cv.IsSet(key) {
-		return nil, fmt.Errorf("set '%s' to reach Cloud Manager (see README, section Cloud Manager)", key)
-	}
-	settings := cv.GetStringMap(key)
-	for name := range settings {
-		settings[name] = cv.Get(key + "." + name) // honours environment variable overrides
+	var settings map[string]any
+	if cv.IsSet(key) {
+		settings = cv.GetStringMap(key)
+		for name := range settings {
+			settings[name] = cv.Get(key + "." + name) // honours environment variable overrides
+		}
+	} else if settings = oauthEnvCredentials(); settings == nil {
+		return nil, fmt.Errorf("set '%s' or the variables %s to reach Cloud Manager (see README, section Cloud Manager)", key, strings.Join(lo.Map(oauthEnvVars, func(v [2]string, _ int) string { return v[1] }), ", "))
 	}
 	credentials, err := cm.ParseCredentials(settings)
 	if err != nil {
@@ -81,6 +85,25 @@ func (m *CloudManager) credentials() (cm.Credentials, error) {
 		credentials = oauth
 	}
 	return credentials, nil
+}
+
+// oauthEnvVars are the variables the default aem.yml reads into 'cm.credentials' of type 'oauth': credential field and variable.
+var oauthEnvVars = [][2]string{{"client_id", "AEM_CM_CLIENT_ID"}, {"client_secret", "AEM_CM_CLIENT_SECRET"}, {"org_id", "AEM_CM_ORG_ID"}}
+
+// oauthEnvCredentials reads OAuth Server-to-Server credentials from oauthEnvVars when no config file sets 'cm.credentials',
+// so a CI job or an ad hoc call needs no aem.yml; nil when none of the variables is set.
+func oauthEnvCredentials() map[string]any {
+	settings := map[string]any{"type": string(cm.CredentialsOAuth)}
+	found := false
+	for _, v := range oauthEnvVars {
+		value := os.Getenv(v[1])
+		found = found || value != ""
+		settings[v[0]] = value
+	}
+	if !found {
+		return nil
+	}
+	return settings
 }
 
 func (m *CloudManager) tokenSource(credentials cm.Credentials) (*ims.CachedSource, error) {
@@ -388,8 +411,8 @@ func findByRef[T any](items []T, ref string, kind string, identify func(T) (stri
 		return &named[0], nil
 	case 0:
 		names := lo.Map(items, func(i T, _ int) string { id, name := identify(i); return fmt.Sprintf("%s (%s)", name, id) })
-		return nil, fmt.Errorf("%s '%s' not found; available: %s", kind, ref, strings.Join(names, ", "))
+		return nil, fmt.Errorf("%s %s not found; available: %s", kind, fmtx.Quote(ref), strings.Join(names, ", "))
 	default:
-		return nil, fmt.Errorf("%s name '%s' is ambiguous; use its ID", kind, ref)
+		return nil, fmt.Errorf("%s name %s is ambiguous; use its ID", kind, fmtx.Quote(ref))
 	}
 }

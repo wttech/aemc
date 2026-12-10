@@ -187,6 +187,10 @@ func TestCloudManagerAutoAdvance(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "FINISHED", execution.Status)
 	assert.Equal(t, 1, f.fake.count(advance), "a step still shown waiting after its approval is not approved again")
+	assert.True(t, advancer.Advanced(), "an advanced step is a change the command reports")
+	var none *cm.AutoAdvancer
+	assert.False(t, none.Advanced(), "without '--auto-advance' nothing is advanced")
+	assert.NoError(t, none.Watch(*execution))
 
 	for _, until := range []string{"waiting", "step=approval:prod"} {
 		parsed, _ := cm.ParseExecutionUntil(until)

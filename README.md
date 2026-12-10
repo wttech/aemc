@@ -741,6 +741,8 @@ cm:
     timeout: 2h
     # When the answer to a start is lost, how much earlier than the start the running execution may be created to be taken as this run's
     start_skew: 1m
+    # How long 'execution cancel' waits for a step to run when none does yet, e.g. right after the start
+    cancel_timeout: 10m
     # Statuses judging an execution and its steps, so a status Adobe adds is handled by configuration
     status:
       terminal: ["FINISHED", "CANCELLED", "ERROR", "FAILED"]
@@ -752,6 +754,13 @@ cm:
         success: ["FINISHED"]
         failure: ["ERROR", "FAILED", "CANCELLED", "ROLLED_BACK", "INCOMPLETE"]
         cancelled: ["CANCELLED"]
+      log:
+        # How often a followed step log is read again
+        interval: 5s
+        # Time limit of reading a step log
+        timeout: 10m
+        # Lines of the failed step's log shown when an execution fails (0 shows none)
+        tail_lines: 50
 ```
 
 ## Variables in config file
@@ -805,6 +814,8 @@ All configuration options specified in file *aem.yml* could be overridden by env
 Simply add prefix `AEM_` then each level of nested YAML object join with `_` and lowercase the name of each object.
 
 For example: `instance.local.quickstart.dist_file` could be overridden by environment variable `AEM_INSTANCE_LOCAL_QUICKSTART_DIST_FILE`
+
+A variable is named after a single option, never after a section: `AEM_CM_PIPELINE` would hide every option under `cm.pipeline` (e.g. `cm.pipeline.default`), so AEM Compose warns when such a variable is set.
 
 Also note that some configuration options may be ultimately overridden by CLI flags, like `--output-format`.
 
@@ -918,11 +929,18 @@ instance:
 
 Exactly one of `file` and `json` (or `file` and `token`) is set; the other stays empty. Keep secrets out of the config file: it only references environment variables, set e.g. in `.env` or as CI variables. The `credentials` block itself stays in the config file; environment variables fill its values but cannot add it.
 
-- `ims` tokens are obtained from Adobe IMS once per run and renewed when AEM rejects them. Grant the technical account write access, otherwise it sees no packages and cannot install any: add it to the "AEM Administrators" product profile of the environment in the Adobe Admin Console (AEM syncs the group within minutes), or to a group in AEM itself.
+- `ims` tokens are obtained from Adobe IMS once per run and renewed when AEM rejects them.
 - A `bearer` token is never renewed: when it expires, AEM Compose says so; get a new one in the AEM Developer Console.
 - With `ims` or `bearer`, TLS is always verified, regardless of `instance.http.ignore_ssl_errors`.
 - AEM as a Cloud Service is recognized by its Adobe-managed host (`author-p…-e….adobeaemcloud.com`), or by `ims` or `bearer` credentials, e.g. for a publish behind a custom domain. It has no OSGi Web Console (`/system/console`), so OSGi commands report that, and instance checks are limited to reachability and the health probe (`/system/probes/health`), which author and publish both serve.
 - The top-level `user` and `password` of an instance still work as `basic` credentials until the next major version; setting them together with `credentials` is an error.
+
+Getting an `ims` credential for an environment:
+
+1. In Cloud Manager, open the **Developer Console** of the environment, tab **Integrations**, and create a technical account. This works only while the environment runs, not while it is hibernated.
+2. Download its JSON and point `AEM_CLOUD_CREDENTIALS_FILE` at it (or put its content into `AEM_CLOUD_CREDENTIALS_JSON`, e.g. as a CI secret).
+3. Grant it write access, otherwise it sees no packages and cannot install any: in the [Adobe Admin Console](https://adminconsole.adobe.com), add the technical account (`…@techacct.adobe.com`) to the "AEM Administrators" product profile of the environment. AEM syncs the group within about 5 minutes; a group in AEM itself works too.
+4. Check it: `aem package list` on the instance lists packages.
 
 ## AEM as a Cloud Service Hibernation
 
@@ -942,14 +960,24 @@ This is experimental: Adobe offers no public API for hibernation, so AEM Compose
 
 ## Cloud Manager
 
-`aem cloudmanager` (alias `cm`) reads programs, environments and pipelines of [Adobe Cloud Manager](https://developer.adobe.com/experience-cloud/cloud-manager/reference/api/), runs pipelines and awaits their executions, e.g. to deploy from any CI and continue once the release is out.
+`aem cloudmanager` (alias `cm`) reads programs, environments and pipelines of [Adobe Cloud Manager](https://developer.adobe.com/experience-cloud/cloud-manager/reference/api/), runs pipelines, awaits, advances and cancels their executions and reports them, e.g. to deploy from any CI and continue once the release is out.
 
 - **One-click deployment:** one command starts a pipeline on the branch of the CI job and follows it to the end, with exit codes a job can act on and a link to the execution in Cloud Manager.
 - **Safe to retry:** a retried job picks up the execution its first attempt started, and a start is never sent twice, also when its answer was lost ([details](#running-pipelines-from-ci)).
 - **Resilient:** Cloud Manager maintenance, rate limits and outages are waited out; errors that will not pass end the wait at once.
 - **Branch deployments without a mess:** the branch the build takes is checked, and the pipeline is pointed back at its previous branch, never over someone else's change.
 - **Await exactly what you need:** the end of an execution, an approval, a step on an environment or an AMS deploy command, within a time limit.
+- **Releases decided from CI:** approvals, managed and paused deployments are advanced or cancelled by a command that is safe to repeat; a quality gate is overridden only when asked.
+- **Why it failed, in the job log:** the end of the failed step's log is shown, and a Markdown summary and a JUnit report put steps and quality-gate metrics into the CI's own views.
 - **One binary:** the same command on Linux, macOS and Windows, in GitHub Actions, GitLab CI or locally, instead of scripts around `curl` and `jq`.
+
+A release to production from CI in one command: a run someone else left on the pipeline is cancelled, the production approval is advanced as soon as it waits, and the same summary goes to the CI job.
+
+<img src="docs/demo/cloudmanager/release.gif" alt="A release to production in one command: the busy pipeline is freed, the production approval is advanced automatically and a summary of the steps is printed"/>
+
+When a build fails, the job log already says why, and the exit code tells CI what happened.
+
+<img src="docs/demo/cloudmanager/failure.gif" alt="A failed build: the end of the build log with the compilation error is shown and the command exits with 2"/>
 
 For example:
 
@@ -957,6 +985,8 @@ For example:
 aem cm program list
 aem cm pipeline run --pipeline "Dev Deploy" --ref release/1.2 --await
 aem cm execution await --pipeline "Prod Deploy" --current --until step=approval:prod
+aem cm execution advance --pipeline "Prod Deploy" --current --step approval:prod
+aem cm execution step log --pipeline "Prod Deploy" --current --step deploy:prod --follow
 aem cm environment await --environment acme-stage
 ```
 
@@ -975,11 +1005,28 @@ cm:
     default: ${AEM_CM_PIPELINE_DEFAULT:-}
 ```
 
-- `oauth` is an OAuth Server-to-Server credential of an Adobe Developer Console project with the Cloud Manager API and a product profile granting a Cloud Manager role, such as Deployment Manager to run pipelines. `bearer` takes a ready access token instead (`token` or `file`, with `client_id` and `org_id`), e.g. from `aio login`, acting with your own roles; it is never renewed. As with instance credentials, the `credentials` block stays in the config file and only references environment variables.
+- `oauth` is an OAuth Server-to-Server credential, see [getting a credential](#getting-a-cloud-manager-credential). `bearer` takes a ready access token instead (`token` or `file`, with `client_id` and `org_id`), e.g. from `aio login`, acting with your own roles; it is never renewed. As with instance credentials, the `credentials` block stays in the config file and only references environment variables.
 - `--until` says what `--await` and `execution await` wait for: `finished` (the default), `waiting` (any step awaits a decision, such as an approval), `step=<action>[:<environmentType>]` (that step awaits a decision, or has already passed it), `step-finished=<action>[:<environmentType>]`, or `deploy-command=<type>:<instance>` (an AMS deploy command has passed, e.g. `detach:dispatcher1`).
 - Exit codes tell outcomes apart: 0 ok, 1 error, 2 failed, 3 cancelled, 4 timeout, 5 busy. The output field `status` holds the same (`ok`, `error`, `failed`, …), and `url` links the execution in Cloud Manager.
-- Environment variables `AEM_<KEY>` override any key, e.g. `AEM_CM_PIPELINE_DEFAULT` for `cm.pipeline.default`. A variable named after a section, such as `AEM_CM_PIPELINE`, hides every key under it, so it is never used.
+- Environment variables override any key, e.g. `AEM_CM_PIPELINE_DEFAULT` for `cm.pipeline.default` (see [configuration precedence](#configuration-precedence)).
 - Statuses are judged by `cm.execution.status.*` and `cm.execution.step.status.*`, so a status Adobe adds is handled by configuration; an unknown one is logged once.
+
+### Getting a Cloud Manager credential
+
+1. In the [Adobe Developer Console](https://developer.adobe.com/console), open or create a project in the organization of the program, choose **Add API**, then **Cloud Manager** with **OAuth Server-to-Server**.
+2. Select the product profile **Cloud Manager - Deployment Manager Role** and save. Cloud Manager takes roles from these product profiles, so nothing is set in Cloud Manager itself.
+3. Copy **Client ID**, **Client secret** and **Organization ID** from the credential's page to `AEM_CM_CLIENT_ID`, `AEM_CM_CLIENT_SECRET` and `AEM_CM_ORG_ID`: into `.env` locally, into secrets in CI.
+4. Check it: `aem cm program list` shows the programs.
+
+Deployment Manager is enough for every command; give no more, as the credential lives in CI. Cloud Manager allows:
+
+| Commands | Roles |
+|---|---|
+| `pipeline run`, `execution advance`, `execution cancel` | Deployment Manager, Business Owner, Program Manager |
+| `pipeline cache-delete` | Deployment Manager |
+| `execution step log`, the log tail of a failed step | Deployment Manager, Developer |
+
+A 403 from Cloud Manager means the credential has no product profile with a role the command needs. Tokens from the AEM Developer Console (instance technical accounts, Local Development Tokens) are not accepted by Cloud Manager.
 
 ### Running pipelines from CI
 
@@ -989,7 +1036,10 @@ cm:
 - Starting an execution is never repeated blindly. A start Cloud Manager refuses with 503 (maintenance) or 429 is repeated, honouring `Retry-After`. When the answer to a start is lost, the running execution is read instead and taken as this run's only when these credentials started it at that moment; otherwise the command fails and says to check before running again.
 - While awaiting, outages of the API (network errors, 5xx) are waited out until `--timeout`, while failures that will repeat (e.g. 403, 404, refused credentials) end the wait at once. Ctrl+C or a cancelled job (SIGTERM) ends the wait with the command to follow the execution again; the execution itself goes on.
 - With `--ref` and `--await`, the branch the build step takes is checked against the requested one (exit code 2 when someone changed the pipeline at the same moment). `--ref-restore` points the pipeline back at its previous ref once the build has taken the code, not earlier, as the build reads the ref when it starts; when the start is refused, at once; also when the job is cancelled. A retried job that attaches did not change the ref itself, so it knows the ref to restore only when named: `--ref-restore=main`. The ref is left as it is when someone else changed it meanwhile, or when it cannot be told whether the start happened.
+- `--if-busy cancel` cancels the running execution of anyone else, waits until it has ended (within `--timeout`) and starts a new one. An execution the same credentials started on the requested ref is followed instead, so a retried job does not cancel its first attempt.
 - `execution await --current --wait-start 10m` waits for an execution a git push triggers, then follows it.
+- No single job should wait days for a person: a production release is `--until step=approval:prod` in one job, and `execution advance --step approval:prod` followed by `execution await` in a later, manual job. With `--step`, `advance` and `cancel` check which step waits and report a step already decided as unchanged, so they are safe to repeat; a lost answer is told by reading the execution again. A quality gate or a deployment runs before it waits, so `advance` on such a running step refuses instead of guessing. `cancel` without `--step` waits for a step to run when none does yet, e.g. right after the start (`cm.execution.cancel_timeout`). `--auto-advance approval,managed` advances the named steps while awaiting, for pipelines whose releases CI decides. A failed quality gate is overridden only with `--override-metrics`.
+- When an execution fails, the end of the failed step's log is shown (`cm.execution.step.log.tail_lines`). `execution summary --file "$GITHUB_STEP_SUMMARY"` appends a Markdown summary of steps and quality-gate metrics, and `execution report --file cloudmanager-junit.xml` a JUnit report for the CI's test view. Logs are read from the signed addresses Cloud Manager gives, without sending the credentials there; the addresses are hidden in the debug log, and an expired one is renewed while following.
 - Changing the ref and starting are two API calls, so run one deployment per pipeline at a time with the CI's own concurrency control:
 
 ```yaml

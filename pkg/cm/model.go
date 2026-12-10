@@ -226,3 +226,67 @@ func (f FlexString) Int() int {
 	n, _ := strconv.Atoi(string(f))
 	return n
 }
+
+// StepMetrics are the quality-gate metrics of a step, e.g. code quality or performance.
+type StepMetrics struct {
+	Metrics []Metric `json:"metrics" yaml:"metrics"`
+}
+
+// Metric is one quality-gate metric. Overriding a failed one sends it back as read, so the fields aemc does not know are kept.
+type Metric struct {
+	ID            FlexString `json:"id,omitempty" yaml:"id,omitempty"`
+	KPI           string     `json:"kpi" yaml:"kpi"`
+	Severity      string     `json:"severity" yaml:"severity"`
+	Passed        bool       `json:"passed" yaml:"passed"`
+	Override      bool       `json:"override,omitempty" yaml:"override,omitempty"`
+	ActualValue   FlexString `json:"actualValue,omitempty" yaml:"actual_value,omitempty"`
+	ExpectedValue FlexString `json:"expectedValue,omitempty" yaml:"expected_value,omitempty"`
+	Comparator    string     `json:"comparator,omitempty" yaml:"comparator,omitempty"`
+	raw           map[string]any
+}
+
+func (m *Metric) UnmarshalJSON(data []byte) error {
+	type plain Metric
+	var parsed plain
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, &parsed.raw); err != nil {
+		return err
+	}
+	*m = Metric(parsed)
+	return nil
+}
+
+// Severities of metrics: a failed critical metric fails the pipeline, a failed important one holds it until someone
+// overrides it, a failed informational one only informs.
+const (
+	SeverityCritical      = "critical"
+	SeverityImportant     = "important"
+	SeverityInformational = "informational"
+)
+
+// Blocking tells whether the metric failed and holds the pipeline until someone overrides it.
+func (m Metric) Blocking() bool {
+	return m.Severity == SeverityImportant && !m.Passed
+}
+
+// Failed tells whether the metric failed a quality gate: any severity but informational, unless it was overridden.
+func (m Metric) Failed() bool {
+	return !m.Passed && !m.Override && m.Severity != SeverityInformational
+}
+
+// overridden is the metric as read, marked to be overridden.
+func (m Metric) overridden() map[string]any {
+	result := map[string]any{}
+	for key, value := range m.raw {
+		result[key] = value
+	}
+	result["override"] = true
+	return result
+}
+
+// stepLog points at a step log; Cloud Manager answers with a short-lived signed address outside its API.
+type stepLog struct {
+	Redirect string `json:"redirect"`
+}

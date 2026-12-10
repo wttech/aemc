@@ -25,8 +25,17 @@ type ExecutionSettings struct {
 	Status    Statuses
 }
 
+// StatusNotStarted is the status of an execution or step that has not begun; Cloud Manager may also give an empty status
+// while a step settles.
+const StatusNotStarted = "NOT_STARTED"
+
+// NotStarted tells whether a status says that an execution or step has not begun.
+func NotStarted(status string) bool {
+	return status == "" || status == StatusNotStarted
+}
+
 func (s Statuses) known() []string {
-	return append(append([]string{"NOT_STARTED", "RUNNING", "CANCELLING", "ROLLING_BACK"}, s.Terminal...), s.StepWaiting...)
+	return append(append([]string{StatusNotStarted, "RUNNING", "CANCELLING", "ROLLING_BACK"}, s.Terminal...), s.StepWaiting...)
 }
 
 // AwaitOptions say what an execution is awaited for and how long.
@@ -50,6 +59,12 @@ func AwaitExecution(ctx context.Context, client *Client, pipeline Pipeline, exec
 	var readErr error
 	for {
 		if readErr == nil {
+			// The state read is told before anything acts on it, e.g. a step waiting before it is advanced; an ended execution is told by the caller
+			if progress := executionProgress(*current); progress != reported && !lo.Contains(statuses.Terminal, current.Status) {
+				log.Infof("execution '%s' > %s", current.ID, progress)
+				reported = progress
+			}
+			statuses.warnUnknown(*current, warned)
 			if opts.Watch != nil {
 				if err := opts.Watch(*current); err != nil {
 					return current, err
@@ -59,11 +74,6 @@ func AwaitExecution(ctx context.Context, client *Client, pipeline Pipeline, exec
 			if err != nil || done {
 				return current, err
 			}
-			if progress := executionProgress(*current); progress != reported {
-				log.Infof("execution '%s' > %s", current.ID, progress)
-				reported = progress
-			}
-			statuses.warnUnknown(*current, warned)
 		}
 		if !time.Now().Before(deadline) {
 			return current, &AwaitTimeoutError{What: fmt.Sprintf("execution '%s' %s", current.ID, opts.Until), Timeout: opts.Timeout, Cause: readErr}
@@ -86,6 +96,15 @@ func AwaitExecution(ctx context.Context, client *Client, pipeline Pipeline, exec
 			readErr = err
 		}
 	}
+}
+
+// StepRunning tells whether the step of the given ID has started and not ended yet.
+func (s Statuses) StepRunning(execution Execution, stepID string) bool {
+	step, ok := lo.Find(execution.Steps(), func(step StepState) bool { return step.ID == stepID })
+	if !ok || NotStarted(step.Status) {
+		return ok && !s.over(execution)
+	}
+	return !lo.Contains(s.StepSuccess, step.Status) && !lo.Contains(s.StepFailure, step.Status) && !s.over(execution)
 }
 
 // warnUnknown logs once each status no configured set knows; an empty status, which Cloud Manager gives while a step settles, is not one.
@@ -168,7 +187,7 @@ func (s Statuses) evaluate(execution Execution, until ExecutionUntil) (bool, err
 			return true, nil
 		}
 	case UntilStep, UntilStepFinished:
-		step, err := selectStep(execution, until.Action, until.EnvironmentType)
+		step, err := selectStep(execution, until.Step)
 		if err != nil {
 			return false, err
 		}
@@ -216,11 +235,18 @@ func (s Statuses) endedError(execution Execution, step *StepState, until Executi
 	return &ExecutionEndedError{Execution: execution, Cancelled: cancelled, Step: step, Awaited: until}
 }
 
+// FindStep finds the selected step of an execution; an error when it has none or the selector is ambiguous.
+func FindStep(execution Execution, selector StepSelector) (*StepState, error) {
+	step, err := selectStep(execution, selector)
+	if err == nil && step == nil {
+		err = fmt.Errorf("execution '%s' has no step '%s'; its steps: %s", execution.ID, selector, stepLabels(execution.Steps()))
+	}
+	return step, err
+}
+
 // selectStep finds the step of an action, optionally on an environment type; nil when the execution has no such step yet.
-func selectStep(execution Execution, action, environmentType string) (*StepState, error) {
-	matching := lo.Filter(execution.Steps(), func(step StepState, _ int) bool {
-		return step.Action == action && (environmentType == "" || step.EnvironmentType == environmentType)
-	})
+func selectStep(execution Execution, selector StepSelector) (*StepState, error) {
+	matching := lo.Filter(execution.Steps(), func(step StepState, _ int) bool { return selector.Matches(step) })
 	switch len(matching) {
 	case 0:
 		return nil, nil
@@ -228,7 +254,7 @@ func selectStep(execution Execution, action, environmentType string) (*StepState
 		return &matching[0], nil
 	default:
 		types := lo.Uniq(lo.Map(matching, func(step StepState, _ int) string { return step.EnvironmentType }))
-		return nil, fmt.Errorf("step '%s' is ambiguous in execution '%s'; add an environment type, one of: %s", action, execution.ID, strings.Join(types, ", "))
+		return nil, fmt.Errorf("step '%s' is ambiguous in execution '%s'; add an environment type, one of: %s", selector, execution.ID, strings.Join(types, ", "))
 	}
 }
 
@@ -253,7 +279,7 @@ func deployCommandPassed(execution Execution, until ExecutionUntil, stepSuccess 
 
 func executionProgress(execution Execution) string {
 	running, ok := lo.Find(execution.Steps(), func(step StepState) bool {
-		return step.Status != "NOT_STARTED" && step.Status != "FINISHED"
+		return step.Status != StatusNotStarted && step.Status != "FINISHED"
 	})
 	if !ok {
 		return fmt.Sprintf("status '%s'", execution.Status)

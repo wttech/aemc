@@ -2,11 +2,13 @@ package pkg
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/go-resty/resty/v2"
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
 	"github.com/wttech/aemc/pkg/cm"
@@ -56,7 +58,7 @@ func (m *CloudManager) Client() (*cm.Client, error) {
 		RetryMaxWait: cv.GetDuration("cm.api.retry_max_wait"),
 		Debug:        cv.GetBool("cm.api.debug"),
 		RequestLog:   redactRequestLog,
-		ResponseLog:  redactResponseLog,
+		ResponseLog:  redactCloudManagerResponseLog,
 	}), nil
 }
 
@@ -274,13 +276,73 @@ func (m *CloudManager) EnvironmentSettings() cm.EnvironmentSettings {
 
 // RunPipeline starts a pipeline, or attaches to its running execution, as the identity of the configured credentials.
 func (m *CloudManager) RunPipeline(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, opts cm.RunOptions) (cm.PipelineRun, error) {
-	runner := cm.Runner{Client: client, Identity: m.Identity(), StartSkew: m.ExecutionSettings().StartSkew}
+	runner := cm.Runner{Client: client, Identity: m.Identity(), Settings: m.ExecutionSettings()}
 	return runner.Run(ctx, pipeline, opts)
 }
 
 // AwaitExecution polls an execution with the configured settings.
 func (m *CloudManager) AwaitExecution(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, execution cm.Execution, opts cm.AwaitOptions) (*cm.Execution, error) {
 	return cm.AwaitExecution(ctx, client, pipeline, execution, m.ExecutionSettings(), opts)
+}
+
+// Decide tells a step of an execution to go on or to stop, judging its steps by the configured statuses.
+func (m *CloudManager) Decide(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, execution cm.Execution, opts cm.DecideOptions) (cm.StepDecided, error) {
+	return cm.Decide(ctx, client, m.ExecutionSettings().Status, pipeline, execution, opts)
+}
+
+// NewAutoAdvancer advances the selected waiting steps while an execution is awaited, judging them by the configured statuses.
+func (m *CloudManager) NewAutoAdvancer(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, steps []cm.StepSelector, overrideMetrics bool, until cm.ExecutionUntil) (*cm.AutoAdvancer, error) {
+	return cm.NewAutoAdvancer(ctx, client, m.ExecutionSettings().Status, pipeline, steps, overrideMetrics, until)
+}
+
+// LogReader reads step logs with the configured timeout and interval.
+func (m *CloudManager) LogReader() cm.LogReader {
+	cv := m.aem.config.Values()
+	return cm.NewLogReader(cv.GetDuration("cm.execution.step.log.timeout"), cv.GetDuration("cm.execution.step.log.interval"))
+}
+
+// FailedStepLog is the end of the log of the step an execution failed at, so a CI job shows why without opening Cloud Manager;
+// nil when err is no such failure or 'cm.execution.step.log.tail_lines' is 0.
+func (m *CloudManager) FailedStepLog(ctx context.Context, client *cm.Client, err error) (*cm.StepState, []string, error) {
+	var ended *cm.ExecutionEndedError
+	lines := m.aem.config.Values().GetInt("cm.execution.step.log.tail_lines")
+	if !errors.As(err, &ended) || ended.Step == nil || ended.Cancelled || lines <= 0 {
+		return nil, nil, nil
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), client.CallBudget())
+	defer cancel()
+	step := ended.Step
+	address, err := client.StepLogURL(ctx, *step, "")
+	if err != nil {
+		return step, nil, err
+	}
+	tail, err := m.LogReader().Tail(ctx, address, lines)
+	return step, tail, err
+}
+
+// StepRunning tells whether a step still runs, reading its execution again.
+func (m *CloudManager) StepRunning(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, execution cm.Execution, step cm.StepState) (bool, error) {
+	refreshed, err := client.Execution(ctx, pipeline, execution.ID)
+	if err != nil {
+		return false, err
+	}
+	return m.ExecutionSettings().Status.StepRunning(*refreshed, step.ID), nil
+}
+
+// ExecutionReport reads what CI shows of an execution: its steps and their quality-gate metrics.
+func (m *CloudManager) ExecutionReport(ctx context.Context, client *cm.Client, program cm.Program, pipeline cm.Pipeline, execution cm.Execution) cm.ExecutionReport {
+	return cm.NewExecutionReport(ctx, client, pipeline, execution, m.ExecutionURL(program, execution))
+}
+
+// redactCloudManagerResponseLog keeps the signed addresses of step logs out of the debug log, besides what every client hides.
+func redactCloudManagerResponseLog(log *resty.ResponseLog) error {
+	log.Body = cm.RedactSignedAddresses(log.Body)
+	return redactResponseLog(log)
+}
+
+// CancelExecution cancels the current step of an execution, waiting for a step to run when none does yet.
+func (m *CloudManager) CancelExecution(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, execution cm.Execution, timeout time.Duration) (cm.StepDecided, error) {
+	return cm.CancelExecution(ctx, client, m.ExecutionSettings(), pipeline, execution, timeout)
 }
 
 // AwaitStart polls a pipeline until it runs an execution.

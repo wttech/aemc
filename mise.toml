@@ -71,6 +71,11 @@ run = "go test -count=1 -timeout=45m -tags=cloud_test,cloud_slow_test -run=TestC
 description = "Read Cloud Manager with a real credential (require AEM_CM_CLIENT_ID, _CLIENT_SECRET, _ORG_ID, _PROGRAM_DEFAULT and _PIPELINE_DEFAULT)"
 run = "go test -count=1 -tags=cm_test -run=TestCloudManagerLive -v ./pkg/"
 
+[tasks."demo:cm"]
+description = "Record the Cloud Manager demo GIFs from the tapes in docs/demo/cloudmanager, against a synthetic Cloud Manager (requires ttyd and ffmpeg)"
+tools = { "go:github.com/charmbracelet/vhs" = "0.12.1" }
+run = "docs/demo/cloudmanager/record.sh"
+
 [tasks.vet]
 description = "Run go vet"
 run = "go vet ./..."

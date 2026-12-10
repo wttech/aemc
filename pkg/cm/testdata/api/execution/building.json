@@ -29,6 +29,12 @@
         "_links": {
           "self": {
             "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/2"
+          },
+          "http://ns.adobe.com/adobecloud/rel/pipeline/cancel": {
+            "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/2/cancel"
+          },
+          "http://ns.adobe.com/adobecloud/rel/pipeline/logs": {
+            "href": "/api/program/1/pipeline/10/execution/500/phase/p/step/2/logs"
           }
         },
         "branch": "main"

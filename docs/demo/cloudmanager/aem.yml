@@ -1,0 +1,21 @@
+# Config of the Cloud Manager demo, pointing AEM Compose at the synthetic Cloud Manager of './fake'.
+cm:
+  credentials:
+    type: bearer
+    token: demo-token
+    client_id: demo
+    org_id: ACME@AdobeOrg
+  api:
+    entry_url: http://127.0.0.1:8999/api/tenants
+  program:
+    default: Acme
+  execution:
+    interval: 1s
+    step:
+      log:
+        tail_lines: 6
+log:
+  timestamp_format: "15:04:05"
+# Only the progress logs: every command would print the whole execution after them
+output:
+  value: NONE

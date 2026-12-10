@@ -139,6 +139,7 @@ func (f *fakeCloudManager) aem(t *testing.T) *pkg.AEM {
 	v.Set("cm.execution.interval", time.Millisecond)
 	v.Set("cm.execution.start_skew", 24*time.Hour*365*10) // the fixtures were created long ago
 	v.Set("cm.environment.interval", time.Millisecond)
+	v.Set("cm.execution.step.log.interval", time.Millisecond)
 	return pkg.NewAEM(config)
 }
 
@@ -491,7 +492,7 @@ func TestCloudManagerRefGuard(t *testing.T) {
 	})
 	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
 	execution, err := f.manager.AwaitExecution(context.Background(), f.client, *f.pipeline, cm.Execution{ID: "500"}, cm.AwaitOptions{
-		Until: cm.ExecutionUntil{Mode: cm.UntilStepFinished, Action: "deploy", EnvironmentType: "dev"}, Timeout: time.Minute, Watch: guard.Watch,
+		Until: cm.ExecutionUntil{Mode: cm.UntilStepFinished, Step: cm.StepSelector{Action: "deploy", EnvironmentType: "dev"}}, Timeout: time.Minute, Watch: guard.Watch,
 	})
 	require.NoError(t, err)
 	guard.Finish(execution)
@@ -578,8 +579,8 @@ func TestParseExecutionUntil(t *testing.T) {
 	valid := map[string]cm.ExecutionUntil{
 		"finished":                          {Mode: cm.UntilFinished},
 		"waiting":                           {Mode: cm.UntilWaiting},
-		"step=approval":                     {Mode: cm.UntilStep, Action: "approval"},
-		"step-finished=deploy:stage":        {Mode: cm.UntilStepFinished, Action: "deploy", EnvironmentType: "stage"},
+		"step=approval":                     {Mode: cm.UntilStep, Step: cm.StepSelector{Action: "approval"}},
+		"step-finished=deploy:stage":        {Mode: cm.UntilStepFinished, Step: cm.StepSelector{Action: "deploy", EnvironmentType: "stage"}},
 		"deploy-command=detach:dispatcher1": {Mode: cm.UntilDeployCommand, CommandType: "detach", CommandInstance: "dispatcher1"},
 	}
 	for value, expected := range valid {

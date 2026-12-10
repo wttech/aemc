@@ -454,6 +454,8 @@ cm:
     timeout: 2h
     # When the answer to a start is lost, how much earlier than the start the running execution may be created to be taken as this run's
     start_skew: 1m
+    # How long 'execution cancel' waits for a step to run when none does yet, e.g. right after the start
+    cancel_timeout: 10m
     # Statuses judging an execution and its steps, so a status Adobe adds is handled by configuration
     status:
       terminal: ["FINISHED", "CANCELLED", "ERROR", "FAILED"]
@@ -465,3 +467,10 @@ cm:
         success: ["FINISHED"]
         failure: ["ERROR", "FAILED", "CANCELLED", "ROLLED_BACK", "INCOMPLETE"]
         cancelled: ["CANCELLED"]
+      log:
+        # How often a followed step log is read again
+        interval: 5s
+        # Time limit of reading a step log
+        timeout: 10m
+        # Lines of the failed step's log shown when an execution fails (0 shows none)
+        tail_lines: 50

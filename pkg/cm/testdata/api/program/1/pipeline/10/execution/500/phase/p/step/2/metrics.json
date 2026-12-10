@@ -1,0 +1,37 @@
+{
+  "metrics": [
+    {
+      "id": "1",
+      "severity": "important",
+      "passed": false,
+      "override": false,
+      "actualValue": "55",
+      "expectedValue": "60",
+      "comparator": "GTE",
+      "kpi": "coverage",
+      "category": "testCoverage"
+    },
+    {
+      "id": "2",
+      "severity": "important",
+      "passed": true,
+      "override": false,
+      "actualValue": "0",
+      "expectedValue": "0",
+      "comparator": "EQ",
+      "kpi": "security_rating",
+      "category": "security"
+    },
+    {
+      "id": "3",
+      "severity": "informational",
+      "passed": false,
+      "override": false,
+      "actualValue": "12",
+      "expectedValue": "10",
+      "comparator": "LTE",
+      "kpi": "code_smells",
+      "category": "maintainability"
+    }
+  ]
+}

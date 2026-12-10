@@ -19,9 +19,14 @@ const (
 	// IfBusyAttachOwn follows the running execution only when these credentials started it, so a repeated CI job picks up
 	// what its first attempt started and never someone else's run.
 	IfBusyAttachOwn = "attach-own"
+	// IfBusyCancel cancels the running execution and starts a new one, once it has ended. An execution these credentials
+	// started that builds the requested ref is followed instead, so a repeated CI job does not cancel its first attempt.
+	IfBusyCancel = "cancel"
 )
 
-func IfBusyValues() []string { return []string{IfBusyFail, IfBusyAttach, IfBusyAttachOwn} }
+func IfBusyValues() []string {
+	return []string{IfBusyFail, IfBusyAttach, IfBusyAttachOwn, IfBusyCancel}
+}
 
 // RefRestorePrevious asks to point the pipeline back at the ref it had before the run changed it.
 // It cannot be a git ref, as refs never contain ':'.
@@ -34,6 +39,8 @@ type RunOptions struct {
 	IfBusy string
 	// RefRestore is the ref to point the pipeline back at after the run: RefRestorePrevious, a ref, or empty to keep Ref.
 	RefRestore string
+	// CancelTimeout bounds waiting for a cancelled execution to end with IfBusyCancel; zero means the execution timeout.
+	CancelTimeout time.Duration
 }
 
 // PipelineRun is the outcome of starting a pipeline.
@@ -50,8 +57,9 @@ type Runner struct {
 	Client *Client
 	// Identity is the IMS user the credential acts as, as Cloud Manager records it in 'execution.user'; empty when unknown.
 	Identity string
-	// StartSkew is how much earlier than a start whose answer was lost the running execution may be created to be taken as its own.
-	StartSkew time.Duration
+	// Settings judge executions: the start skew tells how much earlier than a start whose answer was lost the running execution
+	// may be created to be taken as its own; the statuses and the timeout serve cancelling a running execution.
+	Settings ExecutionSettings
 }
 
 // Run starts a pipeline, or attaches to its running execution as opts.IfBusy says.
@@ -64,6 +72,16 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 	current, err := client.CurrentExecution(ctx, pipeline)
 	if err != nil {
 		return run, err
+	}
+	if current != nil && opts.IfBusy == IfBusyCancel {
+		if ownExecution(*current, identity) && (opts.Ref == "" || buildingRef(*current, pipeline) == opts.Ref) {
+			log.Infof("pipeline '%s' > execution '%s' was started by these credentials, so it is followed instead of cancelled", pipeline.Name, current.ID)
+			return PipelineRun{Execution: current, RestoreRef: restoreTarget(pipeline, opts, "")}, nil
+		}
+		if err := r.cancelRunning(ctx, pipeline, *current, lo.Ternary(opts.CancelTimeout > 0, opts.CancelTimeout, r.Settings.Timeout)); err != nil {
+			return run, err
+		}
+		current = nil
 	}
 	if current != nil {
 		attached, err := whenBusy(pipeline, *current, opts, identity)
@@ -193,9 +211,27 @@ func whenBusy(pipeline Pipeline, current Execution, opts RunOptions, identity st
 		}
 		log.Infof("pipeline '%s' > attached to execution '%s' (%s, trigger %s, started by %s)", pipeline.Name, current.ID, current.Status, current.Trigger, lo.CoalesceOrEmpty(current.User, "unknown"))
 		return PipelineRun{Execution: &current}, nil
+	case IfBusyCancel:
+		return refuse("another execution was started right after the previous one was cancelled")
 	default:
 		return refuse("")
 	}
+}
+
+// cancelRunning cancels the running execution and waits until it ends, so the pipeline is free to start.
+func (r Runner) cancelRunning(ctx context.Context, pipeline Pipeline, current Execution, timeout time.Duration) error {
+	log.Warnf("pipeline '%s' > cancelling execution '%s' (%s, started by %s) to start a new one", pipeline.Name, current.ID, current.Status, lo.CoalesceOrEmpty(current.User, current.Trigger))
+	deadline := time.Now().Add(timeout)
+	decided, err := CancelExecution(ctx, r.Client, r.Settings, pipeline, current, timeout)
+	if err != nil {
+		return fmt.Errorf("cannot cancel execution '%s' of pipeline '%s': %w", current.ID, pipeline.Name, err)
+	}
+	_, err = AwaitExecution(ctx, r.Client, pipeline, decided.Execution, r.Settings, AwaitOptions{Until: ExecutionUntil{Mode: UntilFinished}, Timeout: max(time.Until(deadline), 0)})
+	var ended *ExecutionEndedError
+	if err != nil && !errors.As(err, &ended) {
+		return fmt.Errorf("cannot await the cancelled execution '%s' of pipeline '%s': %w", current.ID, pipeline.Name, err)
+	}
+	return nil
 }
 
 // adoptLostStart finds the execution a start whose answer was lost has begun: running, started by these credentials, not before the start.
@@ -204,7 +240,7 @@ func (r Runner) adoptLostStart(ctx context.Context, pipeline Pipeline, requested
 	if err != nil || current == nil || !ownExecution(*current, r.Identity) {
 		return nil
 	}
-	if created := current.CreatedTime(); created.IsZero() || created.Before(requested.Add(-r.StartSkew)) {
+	if created := current.CreatedTime(); created.IsZero() || created.Before(requested.Add(-r.Settings.StartSkew)) {
 		return nil
 	}
 	return current

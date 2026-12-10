@@ -77,6 +77,7 @@ Its seamless integration with Terraform, Pulumi, and Ansible enhances automation
   - [Instance Credentials](#instance-credentials)
   - [AEM as a Cloud Service Hibernation](#aem-as-a-cloud-service-hibernation)
   - [Cloud Manager](#cloud-manager)
+  - [CI output](#ci-output)
   - [Instance ID Naming Convention](#instance-id-naming-convention)
     - [Example Instance IDs](#example-instance-ids)
     - [Using Instance IDs](#using-instance-ids)
@@ -580,6 +581,8 @@ output:
   value: ALL
   # JMESPath query filtering the output (only JSON and YML formats)
   query: ""
+  # CI service whose log markers to write: error annotations and collapsible sections (auto|github|gitlab|azure|teamcity|buildkite|none)
+  ci: auto
   log:
     # File path of logs written especially when output format is different than 'text'
     file: aem/home/var/log/aem.log
@@ -1064,6 +1067,24 @@ jobs:
       - uses: jdx/mise-action@v2 # installs the tools pinned in mise.toml, AEM Compose among them
       - run: aem cloudmanager pipeline run --ref "${{ github.ref_name }}" --ref-restore=main --if-busy attach-own --await --timeout 2h
 ```
+
+## CI output
+
+In CI, AEM Compose writes its console output the way the CI service renders it. Only the presentation changes, never what a command does.
+
+| CI service | Detected by | Errors | Long excerpts (e.g. the end of a failed Cloud Manager step's log) |
+|---|---|---|---|
+| GitHub Actions (also Gitea and Forgejo Actions) | `GITHUB_ACTIONS=true` | `::error::` annotations | `::group::` |
+| GitLab CI | `GITLAB_CI=true` | - | collapsed `section_start` |
+| Azure Pipelines | `TF_BUILD=True` | `##vso[task.logissue]` issues | `##[group]` |
+| TeamCity | `TEAMCITY_VERSION` | `##teamcity[message status='ERROR']` | `##teamcity[blockOpened]` |
+| Buildkite | `BUILDKITE=true` | - | collapsed `---` group, followed by `+++ AEM Compose` |
+
+- `output.ci` (`AEM_OUTPUT_CI`) is `auto` by default; set a service name to force its markers or `none` to write none.
+- Markers are written only with `output.format: text` and logs on the console (`output.log.mode: console|both`; with `both` the log file gets them too), so `--output-format json|yml` and `--output-value` stay as they are.
+- Colors are on in a detected CI, which renders them, so logs read as on a terminal (`INFO[...]` rather than `time=... level=...`). `NO_COLOR` turns them off ([no-color.org](https://no-color.org)); `FORCE_COLOR` turns them on in a CI that is not detected but renders colors (e.g. Jenkins with the AnsiColor plugin, [force-color.org](https://force-color.org)). An explicit `output.no_color` wins over both. Progress bars appear only on a terminal.
+- A Cloud Manager step's log tail comes from the build, so on GitHub workflow commands in it are not processed (`::stop-commands::`).
+- Nothing is written to `$GITHUB_STEP_SUMMARY`; use `aem cloudmanager execution summary --file "$GITHUB_STEP_SUMMARY"` for that.
 
 ## Instance ID Naming Convention
 

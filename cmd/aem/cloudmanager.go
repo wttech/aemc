@@ -14,6 +14,7 @@ import (
 	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"github.com/wttech/aemc/pkg/cm"
+	"github.com/wttech/aemc/pkg/common/cix"
 	"github.com/wttech/aemc/pkg/common/fmtx"
 )
 
@@ -598,7 +599,8 @@ func (c *CLI) failedStepLog(ctx context.Context, client *cm.Client, err error) {
 	case logErr != nil:
 		log.Warnf("step '%s' > cannot read its log: %s", step.Label(), logErr)
 	default:
-		log.Errorf("step '%s' failed; its log ends with:\n%s", step.Label(), strings.Join(tail, "\n"))
+		excerpt := cix.Excerpt{Title: fmt.Sprintf("step '%s' log ends with", step.Label()), Lines: tail}
+		log.WithField(cix.ExcerptField, excerpt).Errorf("step '%s' failed", step.Label())
 	}
 }
 

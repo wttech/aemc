@@ -36,7 +36,10 @@ const RefRestorePrevious = ":previous"
 // RunOptions say how to start a pipeline.
 type RunOptions struct {
 	// Ref is the git branch or tag to build; the build phases are pointed at it first. When attaching, only an execution building it is followed.
-	Ref    string
+	Ref string
+	// Commit is the git commit to build, e.g. the one 'repository publish' pushed: when attaching, an execution known to build
+	// another commit is not followed; the commit is also checked while awaiting (CommitGuard).
+	Commit string
 	IfBusy string
 	// RefRestore is the ref to point the pipeline back at after the run: RefRestorePrevious, a ref, or empty to keep Ref.
 	RefRestore string
@@ -209,6 +212,9 @@ func whenBusy(pipeline Pipeline, current Execution, opts RunOptions, identity st
 		}
 		if built := buildingRef(current, pipeline); opts.Ref != "" && built != opts.Ref {
 			return refuse(fmt.Sprintf("it builds '%s', not '%s'", built, opts.Ref))
+		}
+		if built := current.CommitID(); opts.Commit != "" && built != "" && !SameCommit(built, opts.Commit) {
+			return refuse(fmt.Sprintf("it builds commit '%s', not '%s'", built, opts.Commit))
 		}
 		log.Infof("pipeline %s > attached to execution '%s' (%s, trigger %s, started by %s)", fmtx.Quote(pipeline.Name), current.ID, current.Status, current.Trigger, lo.CoalesceOrEmpty(current.User, "unknown"))
 		return PipelineRun{Execution: &current}, nil

@@ -100,6 +100,43 @@ type pipelineList struct {
 	} `json:"_embedded"`
 }
 
+// Repository is a git repository of a program. Cloud Manager hosts it ('standard'), or it is a repository of the
+// customer's own git service that Cloud Manager reads (Bring Your Own Git).
+type Repository struct {
+	ID            string `json:"id" yaml:"id"`
+	ProgramID     string `json:"programId" yaml:"program_id"`
+	Name          string `json:"repo" yaml:"name"`
+	Description   string `json:"description,omitempty" yaml:"description,omitempty"`
+	Type          string `json:"type,omitempty" yaml:"type,omitempty"`
+	RepositoryURL string `json:"repositoryUrl,omitempty" yaml:"repository_url,omitempty"`
+	Links         Links  `json:"_links" yaml:"-"`
+}
+
+// RepositoryHosted is the type of a repository Cloud Manager hosts.
+const RepositoryHosted = "standard"
+
+// Hosted tells whether Cloud Manager hosts the repository, so code is pushed to it; a repository without a type is taken as hosted.
+func (r Repository) Hosted() bool {
+	return r.Type == "" || r.Type == RepositoryHosted
+}
+
+type repositoryList struct {
+	page
+	Embedded struct {
+		Repositories []Repository `json:"repositories"`
+	} `json:"_embedded"`
+}
+
+// BuildPhase is the first build phase of the pipeline; ok is false for a pipeline that builds no code from git.
+func (p Pipeline) BuildPhase() (PipelinePhase, bool) {
+	for _, phase := range p.Phases {
+		if phase.Type == PhaseBuild {
+			return phase, true
+		}
+	}
+	return PipelinePhase{}, false
+}
+
 type Execution struct {
 	ID         string `json:"id" yaml:"id"`
 	ProgramID  string `json:"programId" yaml:"program_id"`
@@ -125,6 +162,16 @@ func (e Execution) Branch() string {
 	for _, step := range e.Steps() {
 		if step.Action == ActionBuild && step.Branch != "" {
 			return step.Branch
+		}
+	}
+	return ""
+}
+
+// CommitID is the git commit the execution builds, once its build step tells; empty before.
+func (e Execution) CommitID() string {
+	for _, step := range e.Steps() {
+		if step.Action == ActionBuild && step.CommitID != "" {
+			return step.CommitID
 		}
 	}
 	return ""

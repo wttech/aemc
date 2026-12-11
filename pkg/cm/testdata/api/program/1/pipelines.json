@@ -1,5 +1,5 @@
 {
-  "_totalNumberOfItems": 4,
+  "_totalNumberOfItems": 6,
   "_embedded": {
     "pipelines": [
       {
@@ -203,6 +203,102 @@
           },
           "http://ns.adobe.com/adobecloud/rel/variables": {
             "href": "/api/program/1/pipeline/13/variables"
+          }
+        }
+      },
+      {
+        "id": "14",
+        "programId": "1",
+        "name": "Tag Deploy",
+        "trigger": "MANUAL",
+        "status": "IDLE",
+        "lastStartedAt": "2026-12-01T10:00:00.000+0000",
+        "lastFinishedAt": "2026-12-01T10:40:00.000+0000",
+        "phases": [
+          {
+            "name": "VALIDATE",
+            "type": "VALIDATE"
+          },
+          {
+            "name": "BUILD_1",
+            "type": "BUILD",
+            "repositoryId": "7",
+            "branch": "refs/tags/v1.0"
+          },
+          {
+            "name": "DEPLOY_1",
+            "type": "DEPLOY",
+            "environmentId": "100",
+            "environmentType": "dev"
+          }
+        ],
+        "_links": {
+          "self": {
+            "href": "/api/program/1/pipeline/14"
+          },
+          "http://ns.adobe.com/adobecloud/rel/program": {
+            "href": "/api/program/1"
+          },
+          "http://ns.adobe.com/adobecloud/rel/execution": {
+            "href": "/api/program/1/pipeline/14/execution"
+          },
+          "http://ns.adobe.com/adobecloud/rel/execution/id": {
+            "href": "/api/program/1/pipeline/14/execution/{executionId}",
+            "templated": true
+          },
+          "http://ns.adobe.com/adobecloud/rel/executions": {
+            "href": "/api/program/1/pipeline/14/executions"
+          },
+          "http://ns.adobe.com/adobecloud/rel/cache": {
+            "href": "/api/program/1/pipeline/14/cache"
+          },
+          "http://ns.adobe.com/adobecloud/rel/variables": {
+            "href": "/api/program/1/pipeline/14/variables"
+          }
+        }
+      },
+      {
+        "id": "15",
+        "programId": "1",
+        "name": "Config Deploy",
+        "trigger": "MANUAL",
+        "status": "IDLE",
+        "lastStartedAt": "2026-12-01T10:00:00.000+0000",
+        "lastFinishedAt": "2026-12-01T10:40:00.000+0000",
+        "phases": [
+          {
+            "name": "VALIDATE",
+            "type": "VALIDATE"
+          },
+          {
+            "name": "DEPLOY_1",
+            "type": "DEPLOY",
+            "environmentId": "100",
+            "environmentType": "dev"
+          }
+        ],
+        "_links": {
+          "self": {
+            "href": "/api/program/1/pipeline/15"
+          },
+          "http://ns.adobe.com/adobecloud/rel/program": {
+            "href": "/api/program/1"
+          },
+          "http://ns.adobe.com/adobecloud/rel/execution": {
+            "href": "/api/program/1/pipeline/15/execution"
+          },
+          "http://ns.adobe.com/adobecloud/rel/execution/id": {
+            "href": "/api/program/1/pipeline/15/execution/{executionId}",
+            "templated": true
+          },
+          "http://ns.adobe.com/adobecloud/rel/executions": {
+            "href": "/api/program/1/pipeline/15/executions"
+          },
+          "http://ns.adobe.com/adobecloud/rel/cache": {
+            "href": "/api/program/1/pipeline/15/cache"
+          },
+          "http://ns.adobe.com/adobecloud/rel/variables": {
+            "href": "/api/program/1/pipeline/15/variables"
           }
         }
       }

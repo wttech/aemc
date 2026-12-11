@@ -708,6 +708,12 @@ cm:
     client_secret: ${AEM_CM_CLIENT_SECRET:-}
     org_id: ${AEM_CM_ORG_ID:-}
 
+  # Git credentials for 'repository publish': user name and password from 'Access Repo Info' in Cloud Manager
+  # (a person's own, valid for a year, invalidated by generating a new one); when empty, git's own credential helpers answer
+  git:
+    username: ${AEM_CM_GIT_USERNAME:-}
+    password: ${AEM_CM_GIT_PASSWORD:-}
+
   # Cloud Manager API
   api:
     entry_url: "https://cloudmanager.adobe.io/api/tenants"
@@ -1000,6 +1006,7 @@ This is experimental: Adobe offers no public API for hibernation, so AEM Compose
 - **Resilient:** Cloud Manager maintenance, rate limits and outages are waited out; errors that will not pass end the wait at once.
 - **Branch deployments without a mess:** the branch the build takes is checked, and the pipeline is pointed back at its previous branch, never over someone else's change.
 - **Await exactly what you need:** the end of an execution, an approval, a step on an environment or an AMS deploy command, within a time limit.
+- **Code to Cloud Manager git in one command:** a directory, such as a subfolder of a monorepo, is pushed as one commit naming its source, to the branch the pipeline builds; the run then checks it builds that commit ([details](#publishing-code-to-cloud-manager-git)).
 - **Releases decided from CI:** approvals, managed and paused deployments are advanced or cancelled by a command that is safe to repeat; a quality gate is overridden only when asked.
 - **Why it failed, in the job log:** the end of the failed step's log is shown, and a Markdown summary and a JUnit report put steps and quality-gate metrics into the CI's own views.
 - **One binary:** the same command on Linux, macOS and Windows, in GitHub Actions, GitLab CI or locally, instead of scripts around `curl` and `jq`.
@@ -1021,6 +1028,7 @@ aem cm execution await --pipeline "Prod Deploy" --current --until step=approval:
 aem cm execution advance --pipeline "Prod Deploy" --current --step approval:prod
 aem cm execution step log --pipeline "Prod Deploy" --current --step deploy:prod --follow
 aem cm environment await --environment acme-stage
+aem cm repository publish --pipeline "Dev Deploy" --dir aem
 ```
 
 Programs, environments and pipelines are named by name or ID, with `--program`, `--environment` and `--pipeline` or by `default` in the config file (all options: [aem.yml](aem/default/etc/aem.yml)):
@@ -1097,6 +1105,55 @@ jobs:
       - uses: jdx/mise-action@v2 # installs the tools pinned in mise.toml, AEM Compose among them
       - run: aem cloudmanager pipeline run --ref "${{ github.ref_name }}" --ref-restore=main --if-busy attach-own --await --timeout 2h
 ```
+
+### Publishing code to Cloud Manager git
+
+Cloud Manager builds from git. When the code lives in your own GitHub, GitLab, Bitbucket or Azure DevOps, prefer [Bring Your Own Git](https://experienceleague.adobe.com/en/docs/experience-manager-cloud-service/content/implementing/using-cloud-manager/managing-code/external-repositories): Cloud Manager reads your repository directly and nothing is pushed. `repository publish` is for the other cases: a git service Cloud Manager cannot reach, only part of a repository going to Adobe (e.g. the AEM folder of a monorepo), or code put together in CI.
+
+```shell
+aem cm repository publish --pipeline "Dev Deploy" --dir aem   # the repository and branch the pipeline builds
+aem cm repository publish --repository my-site --branch develop
+```
+
+<img src="docs/demo/cloudmanager/publish.gif" alt="An AEM project is published to Cloud Manager git as one commit; publishing it again pushes nothing; the pipeline then builds and deploys exactly that commit"/>
+
+- **What is pushed:** the directory as it is on disk, without what git ignores and without `.git`. Each git checkout inside it, a nested clone even when the outer repository ignores it or a submodule, adds its own files by its own ignore rules, as plain files. After a clean checkout in CI this is exactly the committed content. The commit takes the subject, author and dates of the source commit and names it (`Source: <commit>`), so a build in Cloud Manager leads back to its code.
+- **Nothing is overwritten:** each snapshot is a commit on top of the branch, whatever the branch held before, so no force push is needed. `--single-commit` replaces the branch with the snapshot alone instead, overwriting only what was there when it started (`--force-with-lease`).
+- **Safe to repeat:** a snapshot the branch already holds is not pushed again, and a push refused because another job published meanwhile is repeated on the new tip. The commit on the branch is in the output field `commit`.
+- **Checked deployment:** `pipeline run --commit <commit>` refuses to attach to an execution building another commit, and while awaiting exits with 2 when the build took another one, i.e. a newer push superseded it. Run one publish and deployment per branch at a time.
+- **Pipelines triggered on commit** start by the push itself: follow that execution with `--if-busy attach`. A `run` right after the push may still find the pipeline idle and start it, so a manual trigger suits pipelines fed by `publish` better.
+- **Credentials:** `cm.git.username` and `cm.git.password` (`AEM_CM_GIT_USERNAME`, `AEM_CM_GIT_PASSWORD`). The password comes from **Access Repo Info** in Cloud Manager, belongs to one person, expires after a year, and generating a new one invalidates the old one everywhere it is used. For CI, use a user meant for CI only, created by your organization's identity management where Adobe IDs are federated, whose login and recovery the team owns: Adobe cannot renew the git password of a user nobody can sign in as. Note the expiry in the team's calendar. The password reaches git only through the environment of the git process (`GIT_ASKPASS`), never in a URL, an argument or `.git/config`, and stored credential helpers are bypassed; without these options, git's own credential helpers answer, e.g. the macOS keychain on a developer's machine.
+- **Requirements:** git on the `PATH`. Repositories of Bring Your Own Git are refused, as Cloud Manager reads them directly.
+
+```yaml
+# .github/workflows/deploy-dev.yml
+name: Deploy to dev
+on: workflow_dispatch
+concurrency:
+  group: cloudmanager-dev-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      AEM_CM_CLIENT_ID: ${{ secrets.AEM_CM_CLIENT_ID }}
+      AEM_CM_CLIENT_SECRET: ${{ secrets.AEM_CM_CLIENT_SECRET }}
+      AEM_CM_ORG_ID: ${{ secrets.AEM_CM_ORG_ID }}
+      AEM_CM_GIT_USERNAME: ${{ secrets.AEM_CM_GIT_USERNAME }}
+      AEM_CM_GIT_PASSWORD: ${{ secrets.AEM_CM_GIT_PASSWORD }}
+      AEM_CM_PROGRAM_DEFAULT: "12345"
+      AEM_CM_PIPELINE_DEFAULT: Dev Deploy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # a shallow checkout is enough, the snapshot needs no history
+      - uses: jdx/mise-action@v2
+      - id: publish
+        run: echo "commit=$(aem cloudmanager repository publish --dir aem --output-value commit)" >> "$GITHUB_OUTPUT"
+      - run: aem cloudmanager pipeline run --commit "${{ steps.publish.outputs.commit }}" --if-busy attach --await --timeout 2h
+```
+
+In GitLab CI, the same two commands run in one job with `resource_group` in place of `concurrency`.
 
 ## CI output
 

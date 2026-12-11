@@ -59,7 +59,7 @@ func (m *CloudManager) Client() (*cm.Client, error) {
 		RetryWait:    cv.GetDuration("cm.api.retry_wait"),
 		RetryMaxWait: cv.GetDuration("cm.api.retry_max_wait"),
 		Debug:        cv.GetBool("cm.api.debug"),
-		RequestLog:   redactRequestLog,
+		RequestLog:   redactCloudManagerRequestLog,
 		ResponseLog:  redactCloudManagerResponseLog,
 	}), nil
 }

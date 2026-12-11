@@ -78,8 +78,9 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "environment",
 		Aliases: []string{"env"},
-		Short:   "Read Cloud Manager environments",
+		Short:   "Read Cloud Manager environments and manage their variables",
 	}
+	cmd.AddCommand(c.cmEnvironmentVariableCmd())
 	cmd.AddCommand(&cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
@@ -140,8 +141,9 @@ func (c *CLI) cmPipelineCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "pipeline",
 		Aliases: []string{"pipe"},
-		Short:   "Read and run Cloud Manager pipelines",
+		Short:   "Read and run Cloud Manager pipelines and manage their variables",
 	}
+	cmd.AddCommand(c.cmPipelineVariableCmd())
 	cmd.AddCommand(&cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},

@@ -1,15 +1,23 @@
 // Command fake serves a small, synthetic Cloud Manager API for recording the Cloud Manager demos (see '../record.sh'):
 // program 'Acme' with the pipelines 'Dev Deploy' and 'Prod Deploy'. Executions advance one step on every read, so a
 // whole release plays in seconds; 'Prod Deploy' starts busy with someone else's execution, and a build of the ref
-// 'feature/broken' fails with a log to show. It speaks the wire format AEM Compose reads, nothing more.
+// 'feature/broken' fails with a log to show. The pipelines build repository 'acme-site', served over HTTPS by
+// 'git http-backend' with basic authentication, so code can be published to it. It speaks the wire format AEM Compose
+// reads, nothing more.
 package main
 
 import (
 	"encoding/json"
+	"encoding/pem"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +31,7 @@ const (
 	runningLong  = 1 << 30
 	timeLayout   = "2006-01-02T15:04:05.000-0700"
 	logPathStart = "/files/log/"
+	repoPath     = "acme/acme-site"
 )
 
 // stage is a step of a pipeline; reads is how many reads it stays running.
@@ -49,6 +58,7 @@ type execution struct {
 	id       string
 	pipeline *pipeline
 	branch   string
+	commit   string
 	user     string
 	status   string
 	created  time.Time
@@ -62,12 +72,16 @@ type fake struct {
 	mu        sync.Mutex
 	pipelines []*pipeline
 	nextID    int
+	gitRoot   string
+	gitURL    string
 }
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8999", "Address to listen on")
+	gitRoot := flag.String("git-root", "", "Directory to keep the git repository in")
+	caFile := flag.String("ca-file", "", "File to write the certificate of the git server to, for GIT_SSL_CAINFO")
 	flag.Parse()
-	f := &fake{nextID: 4201, pipelines: []*pipeline{
+	f := &fake{nextID: 4201, gitRoot: *gitRoot, pipelines: []*pipeline{
 		{id: "10", name: "Dev Deploy", ref: "main", stages: []stage{
 			{"validate", "", 1}, {"build", "", 3}, {"codeQuality", "", 1}, {"buildImage", "", 2}, {"deploy", "dev", 3},
 		}},
@@ -82,6 +96,9 @@ func main() {
 	busy.steps[0].status = "FINISHED"
 	busy.steps[1].status = "RUNNING"
 	busy.steps[1].reads = runningLong
+	if *gitRoot != "" {
+		f.gitURL = serveGit(*gitRoot, *caFile)
+	}
 	log.Printf("fake Cloud Manager listening on http://%s/api/tenants", *addr)
 	log.Fatal(http.ListenAndServe(*addr, f))
 }
@@ -109,6 +126,9 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			items[i] = p.json()
 		}
 		reply(w, http.StatusOK, list("pipelines", items...))
+	case route == "GET program/1/repositories":
+		reply(w, http.StatusOK, list("repositories", map[string]any{"id": "7", "programId": "1", "repo": "acme-site", "type": "standard",
+			"repositoryUrl": f.gitURL, "_links": links("program/1/repository/7", nil)}))
 	case route == "GET program/1/environments":
 		reply(w, http.StatusOK, list("environments", environment("100", "acme-dev", "dev"), environment("101", "acme-stage", "stage"), environment("102", "acme-prod", "prod")))
 	case len(parts) >= 4 && parts[0] == "program" && parts[2] == "pipeline":
@@ -192,7 +212,7 @@ func (f *fake) pipeline(id string) *pipeline {
 }
 
 func (f *fake) start(p *pipeline, user string) *execution {
-	e := &execution{id: fmt.Sprint(f.nextID), pipeline: p, branch: p.ref, user: user, status: "NOT_STARTED", created: time.Now().UTC().Add(-time.Hour)}
+	e := &execution{id: fmt.Sprint(f.nextID), pipeline: p, branch: p.ref, commit: f.tip(p.ref), user: user, status: "NOT_STARTED", created: time.Now().UTC().Add(-time.Hour)}
 	f.nextID++
 	for _, s := range p.stages {
 		e.steps = append(e.steps, &step{stage: s, status: "NOT_STARTED"})
@@ -304,6 +324,9 @@ func (e *execution) json() map[string]any {
 		}
 		if s.action == "build" && s.status != "NOT_STARTED" {
 			item["branch"] = e.branch
+			if e.commit != "" {
+				item["commitId"] = e.commit
+			}
 		}
 		if s.status != "NOT_STARTED" {
 			item["startedAt"] = at.Format(timeLayout)
@@ -343,6 +366,7 @@ func program(withLinks bool) map[string]any {
 	related := map[string]string{"tenant": "tenant/acme"}
 	if withLinks {
 		related["pipelines"] = "program/1/pipelines"
+		related["repositories"] = "program/1/repositories"
 		related["environments"] = "program/1/environments"
 	}
 	return map[string]any{"id": "1", "name": "Acme", "type": "aem_cloud_service", "status": "ready", "tenantId": "acme", "_links": links("program/1", related)}
@@ -372,4 +396,50 @@ func reply(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// serveGit serves an empty bare repository at 'repoPath' over HTTPS with 'git http-backend', asking for basic authentication
+// as Cloud Manager's git does; it returns the repository's address and writes the server's certificate to caFile.
+func serveGit(root, caFile string) string {
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		log.Fatal(err)
+	}
+	repo := filepath.Join(root, repoPath)
+	if out, err := exec.Command(gitBin, "init", "--quiet", "--bare", "--initial-branch=main", repo).CombinedOutput(); err != nil {
+		log.Fatalf("cannot create the git repository: %s", out)
+	}
+	if out, err := exec.Command(gitBin, "-C", repo, "config", "http.receivepack", "true").CombinedOutput(); err != nil {
+		log.Fatalf("cannot allow pushes to the git repository: %s", out)
+	}
+	backend := &cgi.Handler{Path: gitBin, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, password, ok := r.BasicAuth(); !ok || user == "" || password == "" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="Cloud Manager git"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		backend.ServeHTTP(w, r)
+	}))
+	server.StartTLS()
+	if caFile != "" {
+		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+		if err := os.WriteFile(caFile, certificate, 0o644); err != nil {
+			log.Fatal(err)
+		}
+	}
+	log.Printf("fake Cloud Manager git listening on %s/%s/", server.URL, repoPath)
+	return server.URL + "/" + repoPath + "/"
+}
+
+// tip is the commit a branch of the repository points to, so an execution reports the commit it builds; empty without one.
+func (f *fake) tip(branch string) string {
+	if f.gitRoot == "" {
+		return ""
+	}
+	out, err := exec.Command("git", "-C", filepath.Join(f.gitRoot, repoPath), "rev-parse", "--verify", "--quiet", "refs/heads/"+branch).Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }

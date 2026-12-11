@@ -15,6 +15,9 @@
           },
           "http://ns.adobe.com/adobecloud/rel/program": {
             "href": "/api/program/1"
+          },
+          "http://ns.adobe.com/adobecloud/rel/variables": {
+            "href": "/api/program/1/environment/100/variables"
           }
         }
       },
@@ -31,6 +34,9 @@
           },
           "http://ns.adobe.com/adobecloud/rel/program": {
             "href": "/api/program/1"
+          },
+          "http://ns.adobe.com/adobecloud/rel/variables": {
+            "href": "/api/program/1/environment/101/variables"
           }
         }
       }

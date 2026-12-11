@@ -211,3 +211,26 @@ func (c *Client) putStep(ctx context.Context, step StepState, rel string, body a
 	}
 	return c.Put(ctx, href, body, nil)
 }
+
+// Variables lists the variables of an environment or a pipeline, following its 'variables' link.
+func (c *Client) Variables(ctx context.Context, links Links) ([]Variable, error) {
+	href, err := c.Follow(links, "variables", nil)
+	if err != nil {
+		return nil, err
+	}
+	var list variableList
+	if err := c.Get(ctx, href, &list); err != nil {
+		return nil, err
+	}
+	return list.Embedded.Variables, nil
+}
+
+// SetVariables sends variable changes in one request, as each request applies them anew (an environment updates);
+// an empty value deletes a variable. The answer is not read: the variables are listed again for their state.
+func (c *Client) SetVariables(ctx context.Context, links Links, changes []Variable) error {
+	href, err := c.Follow(links, "variables", nil)
+	if err != nil {
+		return err
+	}
+	return c.Patch(ctx, href, variableUpdates(changes), nil)
+}

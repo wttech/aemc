@@ -1,0 +1,50 @@
+{
+  "_totalNumberOfItems": 2,
+  "_embedded": {
+    "environments": [
+      {
+        "id": "100",
+        "programId": "1",
+        "name": "acme-dev",
+        "type": "dev",
+        "status": "deploy_failed",
+        "region": "va7",
+        "_links": {
+          "self": {
+            "href": "/api/program/1/environment/100"
+          },
+          "http://ns.adobe.com/adobecloud/rel/program": {
+            "href": "/api/program/1"
+          },
+          "http://ns.adobe.com/adobecloud/rel/variables": {
+            "href": "/api/program/1/environment/100/variables"
+          }
+        }
+      },
+      {
+        "id": "101",
+        "programId": "1",
+        "name": "acme-stage",
+        "type": "stage",
+        "status": "hibernated",
+        "region": "va7",
+        "_links": {
+          "self": {
+            "href": "/api/program/1/environment/101"
+          },
+          "http://ns.adobe.com/adobecloud/rel/program": {
+            "href": "/api/program/1"
+          },
+          "http://ns.adobe.com/adobecloud/rel/variables": {
+            "href": "/api/program/1/environment/101/variables"
+          }
+        }
+      }
+    ]
+  },
+  "_links": {
+    "self": {
+      "href": "/api/program/1/environments"
+    }
+  }
+}

@@ -59,7 +59,7 @@ func (m *CloudManager) Client() (*cm.Client, error) {
 		RetryWait:    cv.GetDuration("cm.api.retry_wait"),
 		RetryMaxWait: cv.GetDuration("cm.api.retry_max_wait"),
 		Debug:        cv.GetBool("cm.api.debug"),
-		RequestLog:   redactRequestLog,
+		RequestLog:   redactCloudManagerRequestLog,
 		ResponseLog:  redactCloudManagerResponseLog,
 	}), nil
 }
@@ -293,6 +293,7 @@ func (m *CloudManager) EnvironmentSettings() cm.EnvironmentSettings {
 	return cm.EnvironmentSettings{
 		Interval:       cv.GetDuration("cm.environment.interval"),
 		Ready:          cv.GetStringSlice("cm.environment.status.ready"),
+		Failure:        cv.GetStringSlice("cm.environment.status.failure"),
 		RequestTimeout: cv.GetDuration("cm.api.timeout"),
 	}
 }

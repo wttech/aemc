@@ -742,6 +742,14 @@ cm:
     timeout: 1h
     status:
       ready: ["ready"]
+      # Statuses after which an environment does not become ready by waiting, e.g. a failed update
+      failure: ["failed", "deploy_failed"]
+    # Awaiting variable changes ('variable save|delete --await'), by the status of each changed variable
+    variable:
+      status:
+        pending: ["creating", "updating", "deleting"]
+        failure: ["failed", "deleted_failed"]
+        deleted: ["deleted"]
 
   pipeline:
     default: ${AEM_CM_PIPELINE_DEFAULT:-}
@@ -1001,6 +1009,7 @@ This is experimental: Adobe offers no public API for hibernation, so AEM Compose
 - **Branch deployments without a mess:** the branch the build takes is checked, and the pipeline is pointed back at its previous branch, never over someone else's change.
 - **Await exactly what you need:** the end of an execution, an approval, a step on an environment or an AMS deploy command, within a time limit.
 - **Releases decided from CI:** approvals, managed and paused deployments are advanced or cancelled by a command that is safe to repeat; a quality gate is overridden only when asked.
+- **Variables as code:** environment and pipeline variables are kept in a file in the repository and saved from CI, sending only what changed, so an environment is not updated for nothing ([details](#variables)).
 - **Why it failed, in the job log:** the end of the failed step's log is shown, and a Markdown summary and a JUnit report put steps and quality-gate metrics into the CI's own views.
 - **One binary:** the same command on Linux, macOS and Windows, in GitHub Actions, GitLab CI or locally, instead of scripts around `curl` and `jq`.
 
@@ -1021,6 +1030,7 @@ aem cm execution await --pipeline "Prod Deploy" --current --until step=approval:
 aem cm execution advance --pipeline "Prod Deploy" --current --step approval:prod
 aem cm execution step log --pipeline "Prod Deploy" --current --step deploy:prod --follow
 aem cm environment await --environment acme-stage
+aem cm environment variable save --environment acme-dev --input-file variables/dev.yml --await
 ```
 
 Programs, environments and pipelines are named by name or ID, with `--program`, `--environment` and `--pipeline` or by `default` in the config file (all options: [aem.yml](aem/default/etc/aem.yml)):
@@ -1058,8 +1068,37 @@ Deployment Manager is enough for every command; give no more, as the credential 
 | `pipeline run`, `execution advance`, `execution cancel` | Deployment Manager, Business Owner, Program Manager |
 | `pipeline cache-delete` | Deployment Manager |
 | `execution step log`, the log tail of a failed step | Deployment Manager, Developer |
+| `environment variable save\|delete`, `pipeline variable save\|delete` | Deployment Manager |
 
 A 403 from Cloud Manager means the credential has no product profile with a role the command needs. Tokens from the AEM Developer Console (instance technical accounts, Local Development Tokens) are not accepted by Cloud Manager.
+
+### Variables
+
+`environment variable` and `pipeline variable` list, save and delete the variables Cloud Manager passes to an environment's services or a pipeline's steps. Many are saved at once from a file:
+
+```yaml
+# variables/dev.yml
+- name: API_HOST
+  value: api.dev.example.com
+  service: publish   # author, publish or preview; omitted: every service
+- name: SEARCH_ENABLED
+  value: "true"
+```
+
+```shell
+aem cm environment variable save --environment acme-dev --input-file variables/dev.yml --await
+printenv API_TOKEN | aem cm environment variable save --environment acme-dev --name API_TOKEN --secret
+aem cm pipeline variable save --name MAVEN_OPTS --value -Xmx2g
+aem cm environment variable delete --environment acme-dev --name API_HOST --service publish --yes
+```
+
+- `save` reads the variables first and sends only new and changed values, in one request: each request updates an environment, so nothing differing means nothing sent and `changed: false`.
+- A variable is a name on a service (an environment's author, publish or preview; a pipeline's step, `build` when none is given), so one name may hold a value per service.
+- Cloud Manager never returns a secret's value, so an existing secret is kept and logged as not compared; `--force` overwrites it. A secret value is never a flag, which would stay in shell history and process lists: it is typed without echo in a terminal, piped in, or given in `--input-*`.
+- Cloud Manager changes no type: a plain variable turning secret, or back, is refused until it is deleted. A refused or invalid variable stops the whole batch, so nothing is half saved.
+- An environment must be ready to take a change: a hibernated one is refused with how to wake it, a busy one exits with 5 (busy) for a retry. Each change updates the environment, which may take longer than half an hour. `--await` waits until every change is applied, judged by `cm.environment.variable.status.*`; a failed change, or an environment whose update failed (`cm.environment.status.failure`, also ending `environment await`), exits with 2.
+- `delete` skips an absent variable, so it is safe to repeat. A deleted secret cannot be restored, so `delete` asks in a terminal and, elsewhere, refuses without `--yes`, as `gh`, Terraform's `-auto-approve` and the Azure CLI do: a job file that deletes says so explicitly.
+- The debug log of Cloud Manager requests hides secret values.
 
 ### Running pipelines from CI
 

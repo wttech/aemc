@@ -418,6 +418,12 @@ cm:
     client_secret: ${AEM_CM_CLIENT_SECRET:-}
     org_id: ${AEM_CM_ORG_ID:-}
 
+  # Git credentials for 'repository publish': user name and password from 'Access Repo Info' in Cloud Manager
+  # (a person's own, valid for a year, invalidated by generating a new one); when empty, git's own credential helpers answer
+  git:
+    username: ${AEM_CM_GIT_USERNAME:-}
+    password: ${AEM_CM_GIT_PASSWORD:-}
+
   # Cloud Manager API
   api:
     entry_url: "https://cloudmanager.adobe.io/api/tenants"

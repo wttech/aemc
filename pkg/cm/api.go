@@ -78,6 +78,20 @@ func (c *Client) Pipelines(ctx context.Context, program Program) ([]Pipeline, er
 	return pipelines, err
 }
 
+// Repositories lists the git repositories of a program.
+func (c *Client) Repositories(ctx context.Context, program Program) ([]Repository, error) {
+	href, err := c.Follow(program.Links, "repositories", nil)
+	if err != nil {
+		return nil, err
+	}
+	var repositories []Repository
+	err = GetAll(ctx, c, href, func(list repositoryList) int {
+		repositories = append(repositories, list.Embedded.Repositories...)
+		return len(list.Embedded.Repositories)
+	})
+	return repositories, err
+}
+
 // SetRef points the build phases of a pipeline at a git branch or tag ('refs/tags/…') and returns the updated pipeline.
 func (c *Client) SetRef(ctx context.Context, pipeline Pipeline, ref string) (*Pipeline, error) {
 	href, err := Self(pipeline.Links)

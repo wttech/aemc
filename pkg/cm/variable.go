@@ -212,7 +212,7 @@ func (e *VariableFailedError) Error() string {
 func (e *VariableFailedError) ExitStatus() string { return ExitStatusFailed }
 
 // AwaitVariables polls variables until every change is applied. The status of the environment is no sign of it,
-// as the environment may still be ready right after the change.
+// as the environment may still be ready right after the change; read fails instead when the environment has failed.
 func AwaitVariables(ctx context.Context, scope string, read func(context.Context) ([]Variable, error), changes []Variable, settings VariableSettings, timeout time.Duration) ([]Variable, error) {
 	deadline := time.Now().Add(timeout)
 	reported := -1
@@ -275,10 +275,12 @@ func (e *EnvironmentBusyError) Error() string {
 func (e *EnvironmentBusyError) ExitStatus() string { return ExitStatusBusy }
 
 // CheckTakesVariables tells whether an environment takes a variable change now: it must have a ready status.
-func CheckTakesVariables(environment Environment, ready []string) error {
+func CheckTakesVariables(environment Environment, settings EnvironmentSettings) error {
 	switch {
-	case lo.Contains(ready, environment.Status):
+	case lo.Contains(settings.Ready, environment.Status):
 		return nil
+	case lo.Contains(settings.Failure, environment.Status):
+		return &EnvironmentFailedError{Environment: environment}
 	case environment.Status == EnvironmentHibernated:
 		return fmt.Errorf("environment %s is hibernated and takes no variable change; wake it in Cloud Manager or with 'aem instance dehibernate --await', then try again", fmtx.Quote(environment.Name))
 	default:

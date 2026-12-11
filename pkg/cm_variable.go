@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
+	"github.com/samber/lo"
 	"github.com/wttech/aemc/pkg/cm"
 )
 
@@ -41,13 +42,26 @@ func (m *CloudManager) PipelineVariables(ctx context.Context, programRef, ref st
 // ApplyVariables sends the changes of a plan in one request and returns the variables as listed afterwards; with await,
 // once every change is applied. An environment must be ready to take a change. A plan without changes sends nothing.
 func (m *CloudManager) ApplyVariables(ctx context.Context, client *cm.Client, scope cm.VariableScope, plan cm.VariablePlan, await bool, timeout time.Duration) ([]cm.Variable, error) {
-	read := func(ctx context.Context) ([]cm.Variable, error) { return client.Variables(ctx, scope.Links) }
+	list := func(ctx context.Context) ([]cm.Variable, error) { return client.Variables(ctx, scope.Links) }
 	if len(plan.Changes) == 0 {
-		return read(ctx)
+		return list(ctx)
 	}
+	read := list
 	if scope.Environment != nil {
-		if err := cm.CheckTakesVariables(*scope.Environment, m.EnvironmentSettings().Ready); err != nil {
+		settings := m.EnvironmentSettings()
+		if err := cm.CheckTakesVariables(*scope.Environment, settings); err != nil {
 			return nil, err
+		}
+		// an environment whose update failed leaves its variables pending for good, so it ends the wait
+		read = func(ctx context.Context) ([]cm.Variable, error) {
+			environment, err := cm.Read[cm.Environment](ctx, client, scope.Environment.Links)
+			if err != nil {
+				return nil, err
+			}
+			if lo.Contains(settings.Failure, environment.Status) {
+				return nil, &cm.EnvironmentFailedError{Environment: *environment}
+			}
+			return list(ctx)
 		}
 	}
 	if err := client.SetVariables(ctx, scope.Links, plan.Changes); err != nil {

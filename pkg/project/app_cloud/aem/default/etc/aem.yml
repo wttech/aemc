@@ -452,6 +452,8 @@ cm:
     timeout: 1h
     status:
       ready: ["ready"]
+      # Statuses after which an environment does not become ready by waiting, e.g. a failed update
+      failure: ["failed", "deploy_failed"]
     # Awaiting variable changes ('variable save|delete --await'), by the status of each changed variable
     variable:
       status:

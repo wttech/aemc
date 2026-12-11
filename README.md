@@ -742,6 +742,8 @@ cm:
     timeout: 1h
     status:
       ready: ["ready"]
+      # Statuses after which an environment does not become ready by waiting, e.g. a failed update
+      failure: ["failed", "deploy_failed"]
     # Awaiting variable changes ('variable save|delete --await'), by the status of each changed variable
     variable:
       status:
@@ -1094,7 +1096,7 @@ aem cm environment variable delete --environment acme-dev --name API_HOST --serv
 - A variable is a name on a service (an environment's author, publish or preview; a pipeline's step, `build` when none is given), so one name may hold a value per service.
 - Cloud Manager never returns a secret's value, so an existing secret is kept and logged as not compared; `--force` overwrites it. A secret value is never a flag, which would stay in shell history and process lists: it is typed without echo in a terminal, piped in, or given in `--input-*`.
 - Cloud Manager changes no type: a plain variable turning secret, or back, is refused until it is deleted. A refused or invalid variable stops the whole batch, so nothing is half saved.
-- An environment must be ready to take a change: a hibernated one is refused with how to wake it, a busy one exits with 5 (busy) for a retry. `--await` waits until every change is applied, judged by `cm.environment.variable.status.*`; a failed change exits with 2.
+- An environment must be ready to take a change: a hibernated one is refused with how to wake it, a busy one exits with 5 (busy) for a retry. Each change updates the environment, which may take longer than half an hour. `--await` waits until every change is applied, judged by `cm.environment.variable.status.*`; a failed change, or an environment whose update failed (`cm.environment.status.failure`, also ending `environment await`), exits with 2.
 - `delete` skips an absent variable, so it is safe to repeat. A deleted secret cannot be restored, so `delete` asks in a terminal and, elsewhere, refuses without `--yes`, as `gh`, Terraform's `-auto-approve` and the Azure CLI do: a job file that deletes says so explicitly.
 - The debug log of Cloud Manager requests hides secret values.
 

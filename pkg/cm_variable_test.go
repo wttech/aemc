@@ -208,3 +208,25 @@ func TestCloudManagerVariablesPipelineDefaultService(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{`[{"name":"MAVEN_OPTS","value":"-Xmx4g","type":"string","service":"build"}]`}, f.fake.bodiesOf("PATCH /api/program/1/pipeline/10/variables"))
 }
+
+func TestCloudManagerFailedEnvironmentEndsWaits(t *testing.T) {
+	t.Parallel()
+	plan := cm.VariablePlan{Changes: []cm.Variable{{Name: "API_HOST", Value: "api2.example.com", Service: "author"}}}
+	f := newVariableFixture(t, map[string][]cmReply{
+		"PATCH " + cmVariablesPath:           noContent(),
+		"GET " + cmVariablesPath:             {{file: "program/1/environment/100/variables-updating"}},
+		"GET /api/program/1/environment/100": {{file: "program/1/environment/100"}, {file: "program/1/environment/100-failed"}},
+	})
+	_, err := f.apply(plan, true)
+	assert.Equal(t, cm.ExitStatusFailed, exitStatus(err), "a failed update leaves the variable pending for good")
+	assert.ErrorContains(t, err, "deploy_failed")
+
+	failed := newFakeCloudManager(t, map[string][]cmReply{"GET /api/program/1/environments": {{file: "program/1/environments-failed"}}})
+	_, err = failed.aem(t).CloudManager().AwaitEnvironment(context.Background(), "", "acme-dev", time.Minute)
+	assert.Equal(t, cm.ExitStatusFailed, exitStatus(err), "a failed environment is not waited for")
+
+	_, scope, err := failed.aem(t).CloudManager().EnvironmentVariables(context.Background(), "", "acme-dev")
+	require.NoError(t, err)
+	_, err = f.manager.ApplyVariables(context.Background(), f.client, scope, plan, false, time.Second)
+	assert.Equal(t, cm.ExitStatusFailed, exitStatus(err), "a failed environment takes no change")
+}

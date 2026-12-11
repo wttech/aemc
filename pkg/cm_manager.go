@@ -293,6 +293,7 @@ func (m *CloudManager) EnvironmentSettings() cm.EnvironmentSettings {
 	return cm.EnvironmentSettings{
 		Interval:       cv.GetDuration("cm.environment.interval"),
 		Ready:          cv.GetStringSlice("cm.environment.status.ready"),
+		Failure:        cv.GetStringSlice("cm.environment.status.failure"),
 		RequestTimeout: cv.GetDuration("cm.api.timeout"),
 	}
 }

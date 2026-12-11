@@ -75,6 +75,7 @@ func (c *Config) setDefaults() {
 	v.SetDefault("cm.environment.interval", time.Second*30)
 	v.SetDefault("cm.environment.timeout", time.Hour)
 	v.SetDefault("cm.environment.status.ready", []string{"ready"})
+	v.SetDefault("cm.environment.status.failure", []string{"failed", "deploy_failed"})
 	v.SetDefault("cm.environment.variable.status.pending", []string{"creating", "updating", "deleting"})
 	v.SetDefault("cm.environment.variable.status.failure", []string{"failed", "deleted_failed"})
 	v.SetDefault("cm.environment.variable.status.deleted", []string{"deleted"})

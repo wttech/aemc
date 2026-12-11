@@ -19,23 +19,20 @@ unset $(compgen -e | grep '^AEM_CM_' || true)
 mkdir -p "$work/project"
 export AEM_CONFIG_FILE="$demo/aem.yml" DEMO_DIR="$work/project" DEMO_BIN="$work/bin" GIT_SSL_CAINFO="$work/git.pem"
 
-# The project of the publish demo: a monorepo whose 'cloud' folder holds the code of the Cloud Manager build, with the
-# module 'core' as a git-ignored clone of its own repository; fixed identities and dates keep the commits the same
-git_demo() { git -c user.name="Acme Developer" -c user.email=dev@acme.example -c commit.gpgSign=false "$@"; }
-export GIT_AUTHOR_DATE="2026-12-01T10:00:00+01:00" GIT_COMMITTER_DATE="2026-12-01T10:00:00+01:00"
+# The project of the publish demo: an AEM project in its own git, committed, with build output git ignores; fixed
+# identities and dates keep the published commit the same
 (
+  export GIT_AUTHOR_NAME="Acme Developer" GIT_AUTHOR_EMAIL=dev@acme.example GIT_AUTHOR_DATE="2026-12-01T10:00:00+01:00"
+  export GIT_COMMITTER_NAME="Acme Developer" GIT_COMMITTER_EMAIL=dev@acme.example GIT_COMMITTER_DATE="2026-12-01T10:00:00+01:00"
   cd "$work/project"
-  mkdir -p cloud/dispatcher/src cloud/core/src/main/java/com/acme/core cloud/core/target
-  echo '<project><artifactId>acme-cloud</artifactId></project>' >cloud/pom.xml
-  echo 'Include conf.d/*.conf' >cloud/dispatcher/src/httpd.conf
-  echo 'cloud/core/' >.gitignore
-  git_demo init --quiet --initial-branch=main && git_demo add . && git_demo commit --quiet -m "Release 1.4: login redirect"
-  cd cloud/core
-  echo '<project><artifactId>acme-core</artifactId></project>' >pom.xml
-  echo 'package com.acme.core;' >src/main/java/com/acme/core/LoginForm.java
+  mkdir -p core/src/main/java/com/acme/core ui.apps/src/main/content dispatcher/src core/target
+  echo '<project><artifactId>acme</artifactId></project>' >pom.xml
+  echo 'package com.acme.core;' >core/src/main/java/com/acme/core/LoginForm.java
+  echo '<jcr:root/>' >ui.apps/src/main/content/.content.xml
+  echo 'Include conf.d/*.conf' >dispatcher/src/httpd.conf
   echo 'target/' >.gitignore
-  git_demo init --quiet --initial-branch=main && git_demo add . && git_demo commit --quiet -m "Login redirect"
-  echo 'built' >target/acme-core.jar
+  git init --quiet --initial-branch=main && git add . && git -c commit.gpgSign=false commit --quiet -m "Release 1.4: login redirect"
+  echo 'built' >core/target/acme-core.jar
 )
 # Every demo gets a fresh fake, as the demos change its state
 tapes=("$@")

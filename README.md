@@ -1115,7 +1115,7 @@ aem cm repository publish --pipeline "Dev Deploy" --dir aem   # the repository a
 aem cm repository publish --repository my-site --branch develop
 ```
 
-<img src="docs/demo/cloudmanager/publish.gif" alt="A folder of a monorepo, with a git-ignored nested clone, is published as one commit; publishing it again pushes nothing; the pipeline then builds and deploys exactly that commit"/>
+<img src="docs/demo/cloudmanager/publish.gif" alt="An AEM project is published to Cloud Manager git as one commit; publishing it again pushes nothing; the pipeline then builds and deploys exactly that commit"/>
 
 - **What is pushed:** the directory as it is on disk, without what git ignores and without `.git`. Each git checkout inside it, a nested clone even when the outer repository ignores it or a submodule, adds its own files by its own ignore rules, as plain files. After a clean checkout in CI this is exactly the committed content. The commit takes the subject, author and dates of the source commit and names it (`Source: <commit>`), so a build in Cloud Manager leads back to its code.
 - **Nothing is overwritten:** each snapshot is a commit on top of the branch, whatever the branch held before, so no force push is needed. `--single-commit` replaces the branch with the snapshot alone instead, overwriting only what was there when it started (`--force-with-lease`).

@@ -13,7 +13,7 @@ import (
 	"github.com/wttech/aemc/pkg/instance"
 )
 
-// ConsolePath is the OSGi Web Console, which AEM as a Cloud Service does not expose.
+// ConsolePath is the OSGi Web Console, which AEM as a Cloud Service does not expose (Adobe behavior aemcs-osgi-console).
 const ConsolePath = "/system/console"
 
 // instanceTransport authorizes every request to an instance with its credentials, in one place for resty and raw net/http.
@@ -86,7 +86,7 @@ func (t *instanceTransport) sendWithToken(request *http.Request, source *ims.Cac
 const hibernationPageMaxSize = 8 * 1024
 
 // recognizeHibernation turns Adobe's hibernation page into a HibernatedError.
-// A hibernated environment answers 200 with that page on every path, so a status code never signals it.
+// A hibernated environment answers 200 with that page on every path, so a status code never signals it (Adobe behavior aemcs-hibernation-page).
 // Only a small HTML page carrying the marker is read, and the release state confirms it; otherwise the response is passed on intact.
 func (t *instanceTransport) recognizeHibernation(request *http.Request, response *http.Response) (*http.Response, error) {
 	cv := t.instance.manager.aem.config.Values()

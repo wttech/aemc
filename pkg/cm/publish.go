@@ -202,6 +202,7 @@ func remoteError(url string, err error) error {
 		return err
 	}
 	stderr := strings.ToLower(gitErr.Stderr)
+	// git erases a stored password the server refused and then reports only that it cannot read one (Adobe behavior cm-git-refused-credential)
 	for _, refused := range []string{"authentication failed", "could not read username", "could not read password", "terminal prompts disabled", "403", "401"} {
 		if strings.Contains(stderr, refused) {
 			return &PublishAuthError{URL: url, Cause: err}

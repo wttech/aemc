@@ -22,3 +22,4 @@ Guide for coding agents. Usage and configuration are in [README.md](README.md), 
 
 - Replay fixtures (e.g. `pkg/cm/testdata`) are synthetic: no real program, environment or organization IDs, no tokens.
 - Live tests run against shared environments: read-only, unless the owner says otherwise.
+- Adobe services behave in undocumented ways. Before changing code that talks to them, read [docs/adobe-behavior.md](docs/adobe-behavior.md); a newly observed behavior gets an entry there, an `Adobe behavior <id>` marker at its handling and a replay test, which `TestAdobeBehaviorRegister` enforces.

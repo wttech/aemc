@@ -93,6 +93,7 @@ func (c *Config) setDefaults() {
 	v.SetDefault("cm.execution.step.log.timeout", time.Minute*10)
 	v.SetDefault("cm.execution.step.log.tail_lines", 50)
 
+	// the path names an expiry date that has passed and still works; Adobe may change it (Adobe behavior devconsole-path)
 	v.SetDefault("instance.cloud.devconsole.path", "/adobe/experimental/devconsole-expires-20261015/devconsole")
 	v.SetDefault("instance.cloud.devconsole.timeout", time.Second*30)
 	v.SetDefault("instance.cloud.release.interval", time.Second*15)

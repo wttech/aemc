@@ -112,3 +112,18 @@ func TestCloudManagerFailedStepLog(t *testing.T) {
 	step, _, _ = f.manager.FailedStepLog(context.Background(), f.client, &cm.AwaitTimeoutError{})
 	assert.Nil(t, step, "only a failed step has a log to show")
 }
+
+func TestCloudManagerReportSettlingStep(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, nil)
+	report := f.manager.ExecutionReport(context.Background(), f.client, *f.program, *f.pipeline, fixtureExecution(t, "settling"))
+	data, err := report.JUnit(f.manager.ExecutionSettings().Status)
+	require.NoError(t, err)
+	var suites struct {
+		Suites []struct {
+			Skipped int `xml:"skipped,attr"`
+		} `xml:"testsuite"`
+	}
+	require.NoError(t, xml.Unmarshal(data, &suites))
+	assert.Equal(t, 1, suites.Suites[0].Skipped, "a step whose status is empty while it settles has not run")
+}

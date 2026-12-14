@@ -246,7 +246,8 @@ func (m *CloudManager) FindPipeline(ctx context.Context, programRef, ref string)
 	return client, program, pipeline, err
 }
 
-// Identity is the IMS user the credentials act as, as Cloud Manager records it in 'execution.user'; empty when the token does not tell.
+// Identity is the IMS user the credentials act as, as Cloud Manager records it in 'execution.user'; empty when the token does not tell
+// (Adobe behavior cm-execution-user).
 func (m *CloudManager) Identity() string {
 	credentials, err := m.credentials()
 	if err != nil {

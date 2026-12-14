@@ -3,6 +3,7 @@ package cm
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -29,7 +30,7 @@ type Program struct {
 	Type     string `json:"type" yaml:"type"`
 	Status   string `json:"status" yaml:"status"`
 	TenantID string `json:"tenantId" yaml:"tenant_id"`
-	// IMSTenantID comes from the tenant the program was listed under; Cloud Manager's web addresses use it.
+	// IMSTenantID comes from the tenant the program was listed under; Cloud Manager's web addresses use it (Adobe behavior cm-web-address-tenant).
 	IMSTenantID string `json:"imsTenantId,omitempty" yaml:"ims_tenant_id,omitempty"`
 	Links       Links  `json:"_links" yaml:"-"`
 }
@@ -170,7 +171,16 @@ func (e Execution) Branch() string {
 	return ""
 }
 
-// CommitID is the git commit the execution builds, once its build step tells; empty before.
+// StartedBy names who started the execution: its user, or its trigger when Cloud Manager records none or one of its own
+// system users (Adobe behavior cm-system-user).
+func (e Execution) StartedBy() string {
+	if e.User == "" || strings.HasPrefix(e.User, "__") {
+		return e.Trigger
+	}
+	return e.User
+}
+
+// CommitID is the git commit the execution builds, once its build step tells; empty before (Adobe behavior cm-build-commit).
 func (e Execution) CommitID() string {
 	for _, step := range e.Steps() {
 		if step.Action == ActionBuild && step.CommitID != "" {
@@ -336,7 +346,7 @@ func (m Metric) overridden() map[string]any {
 	return result
 }
 
-// stepLog points at a step log; Cloud Manager answers with a short-lived signed address outside its API.
+// stepLog points at a step log; Cloud Manager answers with a short-lived signed address outside its API (Adobe behavior cm-step-log-address).
 type stepLog struct {
 	Redirect string `json:"redirect"`
 }

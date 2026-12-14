@@ -16,6 +16,10 @@
     },
     "http://ns.adobe.com/adobecloud/rel/tenant": {
       "href": "/api/tenant/acme"
+    },
+    "http://ns.adobe.com/adobecloud/rel/repositories": {
+      "href": "/api/program/1/repositories",
+      "templated": false
     }
   }
 }

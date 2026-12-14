@@ -54,7 +54,8 @@ const (
 	TierDegraded   = "degraded"
 )
 
-// Phase derives the tier state the same way the AEM Developer Console does.
+// Phase derives the tier state the same way the AEM Developer Console does; the release turns running only after
+// every tier runs (Adobe behavior devconsole-release-state).
 func (t Tier) Phase() string {
 	switch {
 	case !t.Enabled || t.State == "stopped":

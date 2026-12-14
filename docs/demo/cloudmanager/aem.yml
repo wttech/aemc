@@ -7,6 +7,9 @@ cm:
     org_id: ACME@AdobeOrg
   api:
     entry_url: http://127.0.0.1:8999/api/tenants
+  git:
+    username: release-bot
+    password: demo-password
   program:
     default: Acme
   execution:

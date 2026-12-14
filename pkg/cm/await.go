@@ -27,7 +27,7 @@ type ExecutionSettings struct {
 }
 
 // StatusNotStarted is the status of an execution or step that has not begun; Cloud Manager may also give an empty status
-// while a step settles.
+// while a step settles (Adobe behavior cm-step-status-empty).
 const StatusNotStarted = "NOT_STARTED"
 
 // NotStarted tells whether a status says that an execution or step has not begun.

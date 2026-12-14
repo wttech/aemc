@@ -4,7 +4,7 @@
   "pipelineId": "10",
   "status": "RUNNING",
   "trigger": "ON_COMMIT",
-  "user": "",
+  "user": "__CloudManagerAutoRestart__",
   "createdAt": "2026-12-08T10:00:00.000+0000",
   "_embedded": {
     "stepStates": [

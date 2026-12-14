@@ -106,6 +106,19 @@ func (e *RefMismatchError) Error() string {
 
 func (e *RefMismatchError) ExitStatus() string { return ExitStatusFailed }
 
+// CommitMismatchError tells that an execution builds another commit than requested: a newer one pushed to the branch meanwhile superseded it.
+type CommitMismatchError struct {
+	ExecutionID string
+	Requested   string
+	Built       string
+}
+
+func (e *CommitMismatchError) Error() string {
+	return fmt.Sprintf("execution '%s' builds commit '%s' instead of the requested '%s', which was superseded by a newer push to the branch", e.ExecutionID, e.Built, e.Requested)
+}
+
+func (e *CommitMismatchError) ExitStatus() string { return ExitStatusFailed }
+
 // StepNotRunningError tells that no step runs to cancel yet, e.g. right after the start or between two steps.
 type StepNotRunningError struct {
 	ExecutionID string

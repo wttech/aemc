@@ -10,7 +10,8 @@ import (
 )
 
 // RefGuard checks that an awaited execution builds the requested ref and, when asked, points the pipeline back at another ref
-// once the execution is over: Cloud Manager refuses changes to a pipeline while it runs (400 "Cannot update pipeline").
+// once the execution is over: Cloud Manager refuses changes to a pipeline while it runs (400 "Cannot update pipeline";
+// Adobe behavior cm-pipeline-locked).
 type RefGuard struct {
 	statuses  Statuses
 	ctx       context.Context

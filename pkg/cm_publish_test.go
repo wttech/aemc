@@ -94,3 +94,28 @@ func TestCloudManagerRunCommitSuperseded(t *testing.T) {
 	assert.Equal(t, cm.ExitStatusFailed, exitStatus(err))
 	assert.ErrorContains(t, err, "superseded")
 }
+
+func TestCloudManagerRunCommitFollowsItsBuild(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{
+		"GET " + cmExecutionPath: executionReplies("building-commit"),
+	})
+	for _, ifBusy := range []string{cm.IfBusyFail, cm.IfBusyAttachOwn, cm.IfBusyCancel} {
+		run, err := f.run(cm.RunOptions{IfBusy: ifBusy, Commit: "c0ffee00"})
+		require.NoError(t, err, "an execution building the commit is this run's, with '--if-busy %s' too", ifBusy)
+		assert.False(t, run.Started)
+	}
+}
+
+func TestCloudManagerRunCommitFollowsStartOnCommit(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{
+		"GET " + cmExecutionPath: executionReplies("building", "building-other"),
+	})
+	_, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail, Commit: "1234567"})
+	assert.Equal(t, cm.ExitStatusBusy, exitStatus(err), "someone else's manual execution is not this run's")
+
+	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail, Commit: "1234567"})
+	require.NoError(t, err, "the push started the execution; its commit is checked once known")
+	assert.False(t, run.Started)
+}

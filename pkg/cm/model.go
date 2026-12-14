@@ -137,6 +137,9 @@ func (p Pipeline) BuildPhase() (PipelinePhase, bool) {
 	return PipelinePhase{}, false
 }
 
+// TriggerOnCommit is the trigger of an execution a push to the branch the pipeline builds started.
+const TriggerOnCommit = "ON_COMMIT"
+
 type Execution struct {
 	ID         string `json:"id" yaml:"id"`
 	ProgramID  string `json:"programId" yaml:"program_id"`

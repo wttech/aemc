@@ -203,6 +203,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 		Short: "Start the pipeline, optionally awaiting its execution",
 		Long: "Start the pipeline, optionally awaiting its execution.\n" +
 			"With '--ref' the build phases are pointed at that branch or tag first; the previous ref is in the output field 'previousRef'.\n" +
+			"With '--publish' a directory is published to the Cloud Manager git first and exactly that commit is built, also when the push itself started the pipeline.\n" +
 			"For CI jobs that may be repeated, '--if-busy attach-own' follows the execution an earlier attempt of the same credentials started.",
 		Run: func(cmd *cobra.Command, args []string) {
 			ref, _ := cmd.Flags().GetString("ref")
@@ -215,6 +216,10 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			}
 			if cmd.Flags().Changed("auto-advance") && !await {
 				c.Error(fmt.Errorf("flag 'auto-advance' needs '--await', as steps are advanced while the execution is awaited"))
+				return
+			}
+			if cmd.Flags().Changed("publish") && cmd.Flags().Changed("commit") {
+				c.Error(fmt.Errorf("flag 'publish' builds the commit it pushes, so it does not go with '--commit'"))
 				return
 			}
 			if refRestore != "" && (ref == "" || !await) {
@@ -242,6 +247,13 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 				return
 			}
 			commit, _ := cmd.Flags().GetString("commit")
+			publication, ok := c.cmRunPublish(ctx, cmd, ref)
+			if !ok {
+				return
+			}
+			if publication != nil {
+				commit = publication.Commit
+			}
 			run, err := manager.RunPipeline(ctx, client, *pipeline, cm.RunOptions{Ref: ref, Commit: commit, IfBusy: ifBusy, RefRestore: refRestore, CancelTimeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")})
 			if run.PreviousRef != "" {
 				c.SetOutput("previousRef", run.PreviousRef)
@@ -286,11 +298,13 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			if await && until.Mode != cm.UntilFinished {
 				message = fmt.Sprintf("pipeline %s execution '%s' reached '%s'", fmtx.Quote(pipeline.Name), execution.ID, until)
 			}
-			c.Success(message, run.Started || advance.Advanced())
+			c.Success(message, run.Started || advance.Advanced() || (publication != nil && publication.Changed))
 		},
 	}
 	cmd.Flags().String("ref", "", "Branch or tag to build")
-	cmd.Flags().String("commit", "", "Git commit the execution must build, e.g. the output field 'commit' of 'repository publish'; checked when attaching and while awaiting")
+	cmd.Flags().String("commit", "", "Git commit the execution must build, e.g. the output field 'commit' of 'repository publish'; an execution building it is followed whatever '--if-busy' says, and it is checked while awaiting")
+	cmd.Flags().String("publish", "", "Publish a directory to the branch the pipeline builds first, as 'repository publish' does, and build that commit (see '--commit'); alone, the current directory")
+	cmd.Flags().Lookup("publish").NoOptDefVal = "."
 	cmd.Flags().String("ref-restore", "", "Point the pipeline back at a ref once the execution is over (needs '--ref' and '--await' until finished); alone, at the ref this run changed, with '=<ref>' at that ref, also when a retried job did not change it")
 	cmd.Flags().Lookup("ref-restore").NoOptDefVal = cm.RefRestorePrevious
 	cmd.Flags().Bool("await", false, "Wait for the execution (see '--until')")
@@ -372,10 +386,10 @@ func (c *CLI) cmRepositoryPublishCmd() *cobra.Command {
 			c.SetOutput("publication", publication)
 			c.SetOutput("commit", publication.Commit)
 			if !publication.Changed {
-				c.Ok(fmt.Sprintf("repository %s branch '%s' already holds the snapshot at commit '%s'", fmtx.Quote(repository.Name), branch, publication.Commit))
+				c.Ok(publicationMessage(*publication))
 				return
 			}
-			c.Changed(fmt.Sprintf("repository %s branch '%s' published at commit '%s'", fmtx.Quote(repository.Name), branch, publication.Commit))
+			c.Changed(publicationMessage(*publication))
 		},
 	}
 	cmd.Flags().String("branch", "", "Branch to publish to (default: the one the pipeline builds)")
@@ -927,4 +941,34 @@ func (c *CLI) durationFlag(cmd *cobra.Command, name, key string) time.Duration {
 // interruptible is a context done on Ctrl+C or when a CI job is cancelled (SIGTERM), so a wait ends with a hint instead of being killed.
 func interruptible() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
+// cmRunPublish publishes the directory of 'pipeline run --publish' to the branch the run builds; nil without the flag.
+func (c *CLI) cmRunPublish(ctx context.Context, cmd *cobra.Command, ref string) (*cm.Publication, bool) {
+	if !cmd.Flags().Changed("publish") {
+		return nil, true
+	}
+	dir, _ := cmd.Flags().GetString("publish")
+	manager := c.aem.CloudManager()
+	repository, branch, err := manager.PublishTarget(ctx, "", ref)
+	if err != nil {
+		c.Error(err)
+		return nil, false
+	}
+	publication, err := manager.Publish(ctx, *repository, branch, dir, false)
+	if err != nil {
+		c.Error(err)
+		return nil, false
+	}
+	log.Info(publicationMessage(*publication))
+	c.SetOutput("publication", publication)
+	return publication, true
+}
+
+// publicationMessage says where the snapshot is and whether it was pushed.
+func publicationMessage(publication cm.Publication) string {
+	if !publication.Changed {
+		return fmt.Sprintf("repository %s branch '%s' already holds the snapshot at commit '%s'", fmtx.Quote(publication.Repository), publication.Branch, publication.Commit)
+	}
+	return fmt.Sprintf("repository %s branch '%s' published at commit '%s'", fmtx.Quote(publication.Repository), publication.Branch, publication.Commit)
 }

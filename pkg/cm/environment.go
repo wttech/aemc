@@ -15,6 +15,7 @@ import (
 type EnvironmentSettings struct {
 	Interval       time.Duration
 	Ready          []string
+	Failure        []string // an environment that will not become ready by waiting, e.g. after a failed update
 	RequestTimeout time.Duration
 }
 
@@ -34,6 +35,9 @@ func AwaitEnvironment(ctx context.Context, name string, read func(context.Contex
 		switch {
 		case err == nil:
 			environment, readErr, name = read, nil, read.Name
+			if lo.Contains(settings.Failure, environment.Status) {
+				return environment, &EnvironmentFailedError{Environment: *environment}
+			}
 			if lo.Contains(ready, environment.Status) {
 				log.Infof("environment %s > %s", fmtx.Quote(name), environment.Status)
 				return environment, nil
@@ -58,3 +62,14 @@ func AwaitEnvironment(ctx context.Context, name string, read func(context.Contex
 		}
 	}
 }
+
+// EnvironmentFailedError tells that an environment has a failure status, so it will not become ready by waiting.
+type EnvironmentFailedError struct {
+	Environment Environment
+}
+
+func (e *EnvironmentFailedError) Error() string {
+	return fmt.Sprintf("environment %s is %s; it will not become ready by waiting, see its activity in Cloud Manager", fmtx.Quote(e.Environment.Name), e.Environment.Status)
+}
+
+func (e *EnvironmentFailedError) ExitStatus() string { return ExitStatusFailed }

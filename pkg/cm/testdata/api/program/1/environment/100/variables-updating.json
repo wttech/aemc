@@ -1,0 +1,30 @@
+{
+  "_embedded": {
+    "variables": [
+      {
+        "name": "API_HOST",
+        "value": "api2.example.com",
+        "type": "string",
+        "service": "author",
+        "status": "updating"
+      },
+      {
+        "name": "API_HOST",
+        "value": "cdn.example.com",
+        "type": "string",
+        "service": "publish",
+        "status": "ready"
+      },
+      {
+        "name": "API_TOKEN",
+        "type": "secretString",
+        "status": "ready"
+      }
+    ]
+  },
+  "_links": {
+    "self": {
+      "href": "/api/program/1/environment/100/variables"
+    }
+  }
+}

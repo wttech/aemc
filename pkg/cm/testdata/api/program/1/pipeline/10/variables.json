@@ -1,0 +1,18 @@
+{
+  "_embedded": {
+    "variables": [
+      {
+        "name": "MAVEN_OPTS",
+        "value": "-Xmx2g",
+        "type": "string",
+        "service": "build",
+        "status": "ready"
+      }
+    ]
+  },
+  "_links": {
+    "self": {
+      "href": "/api/program/1/pipeline/10/variables"
+    }
+  }
+}

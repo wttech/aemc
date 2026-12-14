@@ -228,6 +228,9 @@ func whenBusy(pipeline Pipeline, current Execution, opts RunOptions, identity st
 	case IfBusyCancel:
 		return refuse("another execution was started right after the previous one was cancelled")
 	default:
+		if built := current.CommitID(); opts.Commit != "" && built != "" {
+			return refuse(fmt.Sprintf("it builds commit '%s', not '%s'", built, opts.Commit))
+		}
 		return refuse("")
 	}
 }

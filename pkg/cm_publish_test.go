@@ -70,6 +70,10 @@ func TestCloudManagerRunCommitRefusesAnotherCommit(t *testing.T) {
 	assert.Equal(t, cm.ExitStatusBusy, exitStatus(err))
 	assert.ErrorContains(t, err, "it builds commit 'c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00', not '1234567'")
 
+	_, err = f.run(cm.RunOptions{IfBusy: cm.IfBusyFail, Commit: "1234567"})
+	assert.Equal(t, cm.ExitStatusBusy, exitStatus(err))
+	assert.ErrorContains(t, err, "it builds commit 'c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00', not '1234567'", "a push queued before is not this run's")
+
 	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyAttach, Commit: "c0ffee00"})
 	require.NoError(t, err, "an abbreviated commit matches")
 	assert.False(t, run.Started)

@@ -187,7 +187,8 @@ type VariableSettings struct {
 }
 
 // applied tells whether a change shows in the listed variable: a deletion once it is gone or deleted; any other change once
-// it has left the pending statuses with the new value, as right after the change the old one may still be listed as settled.
+// it has left the pending statuses with the new value, as right after the change the old one may still be listed as settled
+// (Adobe behavior cm-variable-apply-lag).
 // A secret's value is never listed, so its status alone tells.
 func (s VariableSettings) applied(change, listed Variable, found bool) bool {
 	switch {
@@ -297,7 +298,8 @@ type VariableScope struct {
 	DefaultService string       // the service Cloud Manager gives a variable saved without one; empty when it means every service
 }
 
-// PipelineDefaultService is the step Cloud Manager gives a pipeline variable saved without a service, as its answers show.
+// PipelineDefaultService is the step Cloud Manager gives a pipeline variable saved without a service, as its answers show
+// (Adobe behavior cm-pipeline-variable-service).
 const PipelineDefaultService = "build"
 
 // qualify gives a variable without a service the one Cloud Manager would give it, so it is compared as Cloud Manager lists it.

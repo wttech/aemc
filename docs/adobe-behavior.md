@@ -71,6 +71,27 @@ A push is remembered: a push to a branch made before a pipeline is pointed at it
 - Handled in: `buildsCommit` (`pkg/cm/run.go`) follows such an execution when it builds the published commit and refuses it, naming both commits, when it builds an earlier one.
 - Tests: `TestCloudManagerRunCommitFollowsStartOnCommit`, `TestCloudManagerRunCommitRefusesAnotherCommit`
 
+### `cm-pipeline-variable-service`
+
+A pipeline variable saved without a service is listed with the service `build`.
+
+- Handled in: `PipelineDefaultService` (`pkg/cm/variable.go`) qualifies such variables before comparing, so an unchanged file sends nothing.
+- Tests: `TestCloudManagerVariablesPipelineDefaultService`
+
+### `cm-variable-apply-lag`
+
+Right after a variable change the environment may still be `ready` and the variable listed with its old value as settled.
+
+- Handled in: `VariableSettings.applied` (`pkg/cm/variable.go`) waits for each changed variable to leave the pending statuses with its new value, not for the environment status.
+- Tests: `TestCloudManagerVariablesAwait`
+
+### `cm-environment-update-failed`
+
+An environment whose update failed ends `deploy_failed` and its changed variables stay `creating`; neither changes by waiting.
+
+- Handled in: the default of `cm.environment.status.failure` (`pkg/cfg/defaults.go`) ends every wait on the environment and its variables at once.
+- Tests: `TestCloudManagerFailedEnvironmentEndsWaits`
+
 ## Cloud Manager git
 
 ### `cm-git-refused-credential`

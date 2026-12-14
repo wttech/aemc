@@ -55,3 +55,21 @@ func (s StepState) MarshalText() string {
 func (m Metric) MarshalText() string {
 	return fmt.Sprintf("metric '%s' (%s): %s, expected %s %s, %s", m.KPI, m.Severity, m.ActualValue, m.Comparator, m.ExpectedValue, metricResult(m))
 }
+
+func (r Repository) MarshalText() string {
+	return fmt.Sprintf("repository %s (%s), type %s, url '%s'", fmtx.Quote(r.Name), r.ID, r.Type, r.RepositoryURL)
+}
+
+func (p Publication) MarshalText() string {
+	text := fmt.Sprintf("repository %s branch '%s', commit '%s', mode %s, files %d", fmtx.Quote(p.Repository), p.Branch, p.Commit, p.Mode, p.Files)
+	if p.Previous != "" {
+		text += fmt.Sprintf(", previous '%s'", p.Previous)
+	}
+	if p.SourceCommit != "" {
+		text += fmt.Sprintf(", source '%s'", p.SourceCommit)
+	}
+	if p.Dirty {
+		text += ", source changed"
+	}
+	return text
+}

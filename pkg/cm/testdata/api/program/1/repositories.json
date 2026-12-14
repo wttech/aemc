@@ -1,0 +1,41 @@
+{
+  "_totalNumberOfItems": 2,
+  "_links": {
+    "self": {
+      "href": "/api/program/1/repositories"
+    }
+  },
+  "_embedded": {
+    "repositories": [
+      {
+        "id": "7",
+        "programId": "1",
+        "repo": "acme-site",
+        "description": "",
+        "type": "standard",
+        "repositoryUrl": "https://git.cloudmanager.adobe.com/acme/acme-site/",
+        "_links": {
+          "self": {
+            "href": "/api/program/1/repository/7"
+          },
+          "http://ns.adobe.com/adobecloud/rel/branches": {
+            "href": "/api/program/1/repository/7/branches"
+          }
+        }
+      },
+      {
+        "id": "8",
+        "programId": "1",
+        "repo": "acme-external",
+        "description": "Bring Your Own Git",
+        "type": "github",
+        "repositoryUrl": "https://github.com/acme/acme-external",
+        "_links": {
+          "self": {
+            "href": "/api/program/1/repository/8"
+          }
+        }
+      }
+    ]
+  }
+}

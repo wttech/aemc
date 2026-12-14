@@ -36,7 +36,11 @@ const RefRestorePrevious = ":previous"
 // RunOptions say how to start a pipeline.
 type RunOptions struct {
 	// Ref is the git branch or tag to build; the build phases are pointed at it first. When attaching, only an execution building it is followed.
-	Ref    string
+	Ref string
+	// Commit is the git commit to build, e.g. the one 'repository publish' pushed: an execution building it is followed whatever
+	// IfBusy says, and so is one its push started before the commit is known; when attaching, an execution known to build
+	// another commit is not followed; the commit is also checked while awaiting (CommitGuard).
+	Commit string
 	IfBusy string
 	// RefRestore is the ref to point the pipeline back at after the run: RefRestorePrevious, a ref, or empty to keep Ref.
 	RefRestore string
@@ -73,6 +77,9 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 	current, err := client.CurrentExecution(ctx, pipeline)
 	if err != nil {
 		return run, err
+	}
+	if current != nil && followsCommit(pipeline, *current, opts) {
+		return PipelineRun{Execution: current, RestoreRef: restoreTarget(pipeline, opts, "")}, nil
 	}
 	if current != nil && opts.IfBusy == IfBusyCancel {
 		if ownExecution(*current, identity) && (opts.Ref == "" || buildingRef(*current, pipeline) == opts.Ref) {
@@ -199,29 +206,38 @@ func whenBusy(pipeline Pipeline, current Execution, opts RunOptions, identity st
 	refuse := func(reason string) (PipelineRun, error) {
 		return PipelineRun{}, &PipelineBusyError{Pipeline: pipeline.Name, Execution: &current, Reason: reason}
 	}
+	if followsCommit(pipeline, current, opts) {
+		return PipelineRun{Execution: &current}, nil
+	}
 	switch opts.IfBusy {
 	case IfBusyAttach, IfBusyAttachOwn:
 		if opts.IfBusy == IfBusyAttachOwn && !ownExecution(current, identity) {
 			if identity == "" {
 				return refuse("the identity of these credentials is unknown, so it cannot be told who started it")
 			}
-			return refuse(fmt.Sprintf("it was started by '%s', not by these credentials", lo.CoalesceOrEmpty(current.User, current.Trigger)))
+			return refuse(fmt.Sprintf("it was started by '%s', not by these credentials", current.StartedBy()))
 		}
 		if built := buildingRef(current, pipeline); opts.Ref != "" && built != opts.Ref {
 			return refuse(fmt.Sprintf("it builds '%s', not '%s'", built, opts.Ref))
 		}
-		log.Infof("pipeline %s > attached to execution '%s' (%s, trigger %s, started by %s)", fmtx.Quote(pipeline.Name), current.ID, current.Status, current.Trigger, lo.CoalesceOrEmpty(current.User, "unknown"))
+		if built := current.CommitID(); opts.Commit != "" && built != "" && !SameCommit(built, opts.Commit) {
+			return refuse(fmt.Sprintf("it builds commit '%s', not '%s'", built, opts.Commit))
+		}
+		log.Infof("pipeline %s > attached to execution '%s' (%s, trigger %s, started by %s)", fmtx.Quote(pipeline.Name), current.ID, current.Status, current.Trigger, current.StartedBy())
 		return PipelineRun{Execution: &current}, nil
 	case IfBusyCancel:
 		return refuse("another execution was started right after the previous one was cancelled")
 	default:
+		if built := current.CommitID(); opts.Commit != "" && built != "" {
+			return refuse(fmt.Sprintf("it builds commit '%s', not '%s'", built, opts.Commit))
+		}
 		return refuse("")
 	}
 }
 
 // cancelRunning cancels the running execution and waits until it ends, so the pipeline is free to start.
 func (r Runner) cancelRunning(ctx context.Context, pipeline Pipeline, current Execution, timeout time.Duration) error {
-	log.Warnf("pipeline %s > cancelling execution '%s' (%s, started by %s) to start a new one", fmtx.Quote(pipeline.Name), current.ID, current.Status, lo.CoalesceOrEmpty(current.User, current.Trigger))
+	log.Warnf("pipeline %s > cancelling execution '%s' (%s, started by %s) to start a new one", fmtx.Quote(pipeline.Name), current.ID, current.Status, current.StartedBy())
 	deadline := time.Now().Add(timeout)
 	decided, err := CancelExecution(ctx, r.Client, r.Settings, pipeline, current, timeout)
 	if err != nil {
@@ -250,6 +266,30 @@ func (r Runner) adoptLostStart(ctx context.Context, pipeline Pipeline, requested
 // ownExecution tells whether these credentials started the execution; never when their identity is unknown.
 func ownExecution(execution Execution, identity string) bool {
 	return identity != "" && strings.EqualFold(execution.User, identity)
+}
+
+// followsCommit tells whether the running execution is this run's as it builds the requested commit (and ref), whatever IfBusy says.
+func followsCommit(pipeline Pipeline, current Execution, opts RunOptions) bool {
+	if opts.Commit == "" || !buildsCommit(current, opts.Commit) || (opts.Ref != "" && buildingRef(current, pipeline) != opts.Ref) {
+		return false
+	}
+	if current.CommitID() == "" {
+		log.Infof("pipeline %s > execution '%s' was started by a push, so it is followed; its commit is checked once known", fmtx.Quote(pipeline.Name), current.ID)
+	} else {
+		log.Infof("pipeline %s > execution '%s' builds commit '%s', so it is followed (trigger %s, started by %s)", fmtx.Quote(pipeline.Name), current.ID, opts.Commit, current.Trigger, current.StartedBy())
+	}
+	return true
+}
+
+// buildsCommit tells whether the execution builds the commit: as its build step tells, or, while that is not known yet,
+// when a push started it, as publishing the commit does; CommitGuard checks the latter once the commit is known.
+// Cloud Manager remembers a push and builds it on commit once the pipeline is free, also after a manual start
+// (Adobe behavior cm-pending-push), so such an execution may build an earlier commit and is refused then.
+func buildsCommit(execution Execution, commit string) bool {
+	if built := execution.CommitID(); built != "" {
+		return SameCommit(built, commit)
+	}
+	return execution.Trigger == TriggerOnCommit
 }
 
 // buildingRef is the ref an execution builds: as its build step tells, else as the pipeline is set up now.

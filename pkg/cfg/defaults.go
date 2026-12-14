@@ -70,6 +70,8 @@ func (c *Config) setDefaults() {
 	v.SetDefault("cm.ims.endpoint", "ims-na1.adobelogin.com")
 	v.SetDefault("cm.ims.scopes", []string{"openid", "AdobeID", "read_organizations", "additional_info.projectedProductContext", "read_pc.dma_aem_ams"})
 	v.SetDefault("cm.ui.execution_url", "https://experience.adobe.com/#/@{tenant}/cloud-manager/pipelineexecution.html/program/{program}/pipeline/{pipeline}/execution/{execution}")
+	v.SetDefault("cm.git.username", "")
+	v.SetDefault("cm.git.password", "")
 	v.SetDefault("cm.program.default", "")
 	v.SetDefault("cm.environment.default", "")
 	v.SetDefault("cm.environment.interval", time.Second*30)
@@ -91,6 +93,7 @@ func (c *Config) setDefaults() {
 	v.SetDefault("cm.execution.step.log.timeout", time.Minute*10)
 	v.SetDefault("cm.execution.step.log.tail_lines", 50)
 
+	// the path names an expiry date that has passed and still works; Adobe may change it (Adobe behavior devconsole-path)
 	v.SetDefault("instance.cloud.devconsole.path", "/adobe/experimental/devconsole-expires-20261015/devconsole")
 	v.SetDefault("instance.cloud.devconsole.timeout", time.Second*30)
 	v.SetDefault("instance.cloud.release.interval", time.Second*15)

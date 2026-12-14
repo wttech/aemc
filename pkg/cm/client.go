@@ -155,7 +155,7 @@ func (c *Client) Delete(ctx context.Context, href string) error {
 }
 
 // GetAll reads every page of a list, following its 'next' links. Cloud Manager gives a 'next' link also on the last page,
-// so paging ends on the total, an empty page, or a page read before.
+// so paging ends on the total, an empty page, or a page read before (Adobe behavior cm-paging-next).
 func GetAll[L Paged](ctx context.Context, c *Client, href string, items func(L) int) error {
 	listed := 0
 	seen := map[string]bool{}

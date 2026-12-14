@@ -464,6 +464,13 @@ cm:
   pipeline:
     default: ${AEM_CM_PIPELINE_DEFAULT:-}
 
+  cdn:
+    # Address of an environment's tier ('publish' or 'preview') that purges go to, unless '--domain' names another
+    url: https://{tier}-p{program}-e{environment}.adobeaemcloud.com
+    purge:
+      # Purge key of the 'purge' authenticator in the project's 'cdn.yaml'; read from standard input when empty
+      key: ${AEM_CM_CDN_PURGE_KEY:-}
+
   execution:
     # How often a running execution is read and how long it is awaited
     interval: 30s

@@ -760,6 +760,13 @@ cm:
   pipeline:
     default: ${AEM_CM_PIPELINE_DEFAULT:-}
 
+  cdn:
+    # Address of an environment's tier ('publish' or 'preview') that purges go to, unless '--domain' names another
+    url: https://{tier}-p{program}-e{environment}.adobeaemcloud.com
+    purge:
+      # Purge key of the 'purge' authenticator in the project's 'cdn.yaml'; read from standard input when empty
+      key: ${AEM_CM_CDN_PURGE_KEY:-}
+
   execution:
     # How often a running execution is read and how long it is awaited
     interval: 30s
@@ -1017,6 +1024,7 @@ This is experimental: Adobe offers no public API for hibernation, so AEM Compose
 - **Code to Cloud Manager git in one command:** `pipeline run --publish` pushes the project, or a folder of a monorepo, as one commit naming its source, to the branch the pipeline builds, and deploys exactly that commit ([details](#publishing-code-to-cloud-manager-git)).
 - **Releases decided from CI:** approvals, managed and paused deployments are advanced or cancelled by a command that is safe to repeat; a quality gate is overridden only when asked.
 - **Variables as code:** environment and pipeline variables are kept in a file in the repository and saved from CI, sending only what changed, so an environment is not updated for nothing ([details](#variables)).
+- **CDN cache purged after a release:** pages, surrogate keys or everything, on an environment's publish or preview tier or a custom domain ([details](#cdn-purge)).
 - **Why it failed, in the job log:** the end of the failed step's log is shown, and a Markdown summary and a JUnit report put steps and quality-gate metrics into the CI's own views.
 - **One binary:** the same command on Linux, macOS and Windows, in GitHub Actions, GitLab CI or locally, instead of scripts around `curl` and `jq`.
 
@@ -1104,9 +1112,45 @@ aem cm environment variable delete --environment acme-dev --name API_HOST --serv
 - A variable is a name on a service (an environment's author, publish or preview; a pipeline's step, `build` when none is given), so one name may hold a value per service.
 - Cloud Manager never returns a secret's value, so an existing secret is kept and logged as not compared; `--force` overwrites it. A secret value is never a flag, which would stay in shell history and process lists: it is typed without echo in a terminal, piped in, or given in `--input-*`.
 - Cloud Manager changes no type: a plain variable turning secret, or back, is refused until it is deleted. A refused or invalid variable stops the whole batch, so nothing is half saved.
-- An environment must be ready to take a change: a hibernated one is refused with how to wake it, a busy one exits with 5 (busy) for a retry. Each change updates the environment, which may take longer than half an hour. `--await` waits until every change is applied, judged by `cm.environment.variable.status.*`; a failed change, or an environment whose update failed (`cm.environment.status.failure`, also ending `environment await`), exits with 2.
+- An environment must be ready to take a change: a hibernated one is refused with how to wake it, a busy one exits with 5 (busy) for a retry. Each change updates the environment, which takes a few minutes. `--await` waits until every change is applied, judged by `cm.environment.variable.status.*`; a failed change, or an environment whose update failed (`cm.environment.status.failure`, also ending `environment await`), exits with 2.
 - `delete` skips an absent variable, so it is safe to repeat. A deleted secret cannot be restored, so `delete` asks in a terminal and, elsewhere, refuses without `--yes`, as `gh`, Terraform's `-auto-approve` and the Azure CLI do: a job file that deletes says so explicitly.
 - The debug log of Cloud Manager requests hides secret values.
+
+### CDN purge
+
+`cdn purge` removes pages from the cache of Adobe's CDN in front of an environment, e.g. right after a release or a content import, instead of waiting for them to expire:
+
+```shell
+aem cm cdn purge --environment acme-prod --path /content/site/en.html --path /content/site/de.html
+aem cm cdn purge --environment acme-prod --surrogate-key product-42 --soft
+aem cm cdn purge --environment acme-prod --domain www.example.com --all --yes
+```
+
+The purge key comes from the project's `config/cdn.yaml`, deployed by a config pipeline; its value is a secret environment variable, saved with `environment variable save --secret`:
+
+```yaml
+kind: "CDN"
+version: "1"
+metadata:
+  envTypes: ["dev", "stage", "prod"]
+data:
+  authentication:
+    authenticators:
+      - name: purge-auth
+        type: purge
+        purgeKey1: ${{CDN_PURGE_KEY}}
+    rules:
+      - name: purge-auth-rule
+        when: { reqProperty: tier, equals: "publish" }
+        action:
+          type: authenticate
+          authenticator: purge-auth
+```
+
+- The key is `cm.cdn.purge.key` (`AEM_CM_CDN_PURGE_KEY`), or read from standard input, hidden in a terminal; it never is a flag and is hidden in the debug log.
+- Purges go to the environment's publish tier (`--tier preview` for preview, `--domain` for a custom domain), built from `cm.cdn.url`.
+- A path is purged by its own request; surrogate keys go together in one. `--soft` marks the content stale instead of removing it, so the CDN still serves it while fetching a fresh copy. Purging everything empties the cache at once and loads the origin with every next request, so `--all` asks in a terminal and elsewhere refuses without `--yes`.
+- A refused purge (401 or 403) exits with 1 and says what to check: the key, and whether `cdn.yaml` has a purge rule for the tier or domain. Rate limits and outages are retried.
 
 ### Running pipelines from CI
 

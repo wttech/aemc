@@ -83,6 +83,8 @@ func (c *Config) setDefaults() {
 	v.SetDefault("cm.environment.variable.status.failure", []string{"failed", "deleted_failed"})
 	v.SetDefault("cm.environment.variable.status.deleted", []string{"deleted"})
 	v.SetDefault("cm.pipeline.default", "")
+	v.SetDefault("cm.cdn.url", "https://{tier}-p{program}-e{environment}.adobeaemcloud.com")
+	v.SetDefault("cm.cdn.purge.key", "")
 	v.SetDefault("cm.execution.interval", time.Second*30)
 	v.SetDefault("cm.execution.timeout", time.Hour*2)
 	v.SetDefault("cm.execution.start_skew", time.Minute)

@@ -26,8 +26,8 @@ A step may report an empty status for a moment while it settles between two stat
 
 A pipeline cannot be changed while an execution runs, even once its build is over: `400 Cannot update pipeline`.
 
-- Handled in: `RefGuard` (`pkg/cm/ref_guard.go`) restores a ref only after the execution ends.
-- Tests: `TestCloudManagerRefGuardNotRestoredWhileRunning`
+- Handled in: `RefGuard` (`pkg/cm/ref_guard.go`) restores a ref only after the execution ends. A newer execution started right after is the same lock: the ref is left to it, and only other failures to restore are errors.
+- Tests: `TestCloudManagerRefGuardNotRestoredWhileRunning`, `TestCloudManagerRefGuardLeavesRefToNewerExecution`, `TestCloudManagerRefGuardRestoreFailureIsError`
 
 ### `cm-execution-user`
 

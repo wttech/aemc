@@ -589,6 +589,7 @@ func TestCloudManagerRefGuardNotRestoredWhileRunning(t *testing.T) {
 	require.NoError(t, err)
 	guard.Finish(execution)
 	assert.False(t, guard.Restored(), "Cloud Manager refuses changes to a pipeline while its execution runs, even after the build")
+	assert.NoError(t, guard.Err(), "the execution still runs, so the ref is restored later, not failed")
 	assert.Zero(t, f.fake.count("PATCH "+cmPipelinePath))
 }
 
@@ -701,6 +702,42 @@ func TestCloudManagerRefGuardKeepsChangeMeanwhile(t *testing.T) {
 	guard.Finish(&execution)
 	assert.False(t, guard.Restored())
 	assert.Zero(t, f.fake.count("PATCH "+cmPipelinePath), "the pipeline was repointed during the build; restoring would undo that")
+	assert.NoError(t, guard.Err())
+}
+
+func TestCloudManagerRefGuardLeavesRefToNewerExecution(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{
+		"PATCH " + cmPipelinePath: {{status: http.StatusBadRequest, body: `{"title":"Cannot update pipeline","status":400}`}},
+		"GET " + cmExecutionPath:  executionReplies("building-next"),
+	})
+	guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
+	execution := endedExecution()
+	require.NoError(t, guard.Watch(execution))
+	guard.Finish(&execution)
+	assert.False(t, guard.Restored())
+	assert.NoError(t, guard.Err(), "a newer execution holds the pipeline; it restores the ref itself when asked to, so the deployment succeeded")
+}
+
+func TestCloudManagerRefGuardRestoreFailureIsError(t *testing.T) {
+	t.Parallel()
+	for name, refused := range map[string]cmReply{
+		"forbidden":            {status: http.StatusForbidden},
+		"locked, nothing runs": {status: http.StatusBadRequest, body: `{"title":"Cannot update pipeline","status":400}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newCMFixture(t, map[string][]cmReply{"PATCH " + cmPipelinePath: {refused}, "GET " + cmExecutionPath: idle()})
+			guard := f.manager.NewRefGuard(context.Background(), f.client, *f.pipeline, "release/1.2", "main")
+			execution := endedExecution()
+			require.NoError(t, guard.Watch(execution))
+			guard.Finish(&execution)
+			var restoreErr *cm.RefRestoreError
+			require.ErrorAs(t, guard.Err(), &restoreErr)
+			assert.Empty(t, exitStatus(guard.Err()), "status 'error', exit code 1")
+			assert.ErrorContains(t, guard.Err(), "still builds 'release/1.2': cannot restore ref 'main'")
+		})
+	}
 }
 
 func TestCloudManagerRunRestoreTarget(t *testing.T) {

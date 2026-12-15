@@ -23,6 +23,7 @@ type RefGuard struct {
 	settled   bool // restored, or left on purpose
 	restored  bool
 	failure   error
+	err       error // the ref could not be restored after the execution ended
 }
 
 // NewRefGuard guards ref; with restoreTo non-empty, the pipeline is pointed back at it once the execution is over.
@@ -72,6 +73,10 @@ func (g *RefGuard) Finish(execution *Execution) {
 	if g.settled {
 		return
 	}
+	if g.failure != nil && execution != nil && g.over(*execution) {
+		g.settle(*execution)
+		return
+	}
 	if g.failure != nil {
 		log.Errorf("pipeline %s > cannot restore ref '%s': %s; %s", fmtx.Quote(g.pipeline.Name), g.restoreTo, g.failure, RestoreRefHint(g.restoreTo))
 		return
@@ -81,6 +86,25 @@ func (g *RefGuard) Finish(execution *Execution) {
 
 // Restored tells whether the ref was put back.
 func (g *RefGuard) Restored() bool { return g.restored }
+
+// Err tells that the ref could not be restored after the execution ended, so the pipeline still builds the temporary ref.
+func (g *RefGuard) Err() error { return g.err }
+
+// settle judges a restore refused after the execution ended. A newer execution holding the pipeline was started on purpose,
+// e.g. by another job of the same workflow, and restores the ref itself when run with '--ref-restore', so the ref is left
+// to it; any other failure leaves the pipeline at the temporary ref, which is an error.
+func (g *RefGuard) settle(execution Execution) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(g.ctx), g.client.CallBudget())
+	defer cancel()
+	if holder, err := g.client.CurrentExecution(ctx, g.pipeline); err == nil && holder != nil && holder.ID != execution.ID {
+		log.Warnf("pipeline %s > ref not restored to '%s', as execution '%s' (started by %s) builds '%s' since and holds the pipeline; "+
+			"it restores the ref when run with '--ref-restore', otherwise %s",
+			fmtx.Quote(g.pipeline.Name), g.restoreTo, holder.ID, holder.StartedBy(), buildingRef(*holder, g.pipeline), RestoreRefHint(g.restoreTo))
+		g.settled, g.failure = true, nil
+		return
+	}
+	g.err = &RefRestoreError{Pipeline: g.pipeline.Name, ExecutionID: execution.ID, Status: execution.Status, Ref: g.ref, RestoreTo: g.restoreTo, Cause: g.failure}
+}
 
 func (g *RefGuard) over(execution Execution) bool {
 	return lo.Contains(g.statuses.Terminal, execution.Status)

@@ -93,6 +93,24 @@ func (e *PipelineBusyError) Error() string {
 
 func (e *PipelineBusyError) ExitStatus() string { return ExitStatusBusy }
 
+// RefRestoreError tells that the execution ended but the pipeline could not be pointed back at the ref to restore,
+// so it still builds the temporary ref and later commits to the usual branch build nothing.
+type RefRestoreError struct {
+	Pipeline    string
+	ExecutionID string
+	Status      string
+	Ref         string
+	RestoreTo   string
+	Cause       error
+}
+
+func (e *RefRestoreError) Error() string {
+	return fmt.Sprintf("execution '%s' is %s, but pipeline %s still builds '%s': cannot restore ref '%s': %s; %s",
+		e.ExecutionID, e.Status, fmtx.Quote(e.Pipeline), e.Ref, e.RestoreTo, e.Cause, RestoreRefHint(e.RestoreTo))
+}
+
+func (e *RefRestoreError) Unwrap() error { return e.Cause }
+
 // RefMismatchError tells that an execution builds another ref than requested, e.g. when someone changed the pipeline at the same moment.
 type RefMismatchError struct {
 	ExecutionID string

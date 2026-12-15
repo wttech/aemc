@@ -66,24 +66,24 @@ func TestPrepareTellsTypes(t *testing.T) {
 		"config.zip":     devconsole.ArtifactEnvConfig,
 		"core.jar":       devconsole.ArtifactBundle,
 	} {
-		source, err := Prepare(filepath.Join(dir, file), "", nil)
+		source, err := Prepare(filepath.Join(dir, file), "", "", nil)
 		require.NoError(t, err, file)
 		assert.Equal(t, expected, source.Type, file)
 		assert.Empty(t, source.ContentPath, file)
 	}
-	config, err := Prepare("file://"+filepath.Join(dir, "com.acme.Service.cfg.json"), "", nil)
+	config, err := Prepare("file://"+filepath.Join(dir, "com.acme.Service.cfg.json"), "", "", nil)
 	require.NoError(t, err)
 	assert.Equal(t, devconsole.ArtifactConfig, config.Type)
 	assert.Equal(t, "com.acme.Service.cfg.json", config.ContentPath, "the RDE takes the PID from it")
 
 	for _, file := range []string{"other.zip", "notes.txt"} {
-		_, err := Prepare(filepath.Join(dir, file), "", nil)
+		_, err := Prepare(filepath.Join(dir, file), "", "", nil)
 		assert.ErrorContains(t, err, "name it with '--type'", file)
 	}
-	named, err := Prepare(filepath.Join(dir, "other.zip"), devconsole.ArtifactContentPackage, nil)
+	named, err := Prepare(filepath.Join(dir, "other.zip"), devconsole.ArtifactContentPackage, "", nil)
 	require.NoError(t, err)
 	assert.Equal(t, devconsole.ArtifactContentPackage, named.Type)
-	_, err = Prepare(filepath.Join(dir, "core.jar"), "content-file", nil)
+	_, err = Prepare(filepath.Join(dir, "core.jar"), "content-blob", "", nil)
 	assert.ErrorContains(t, err, "not supported")
 }
 
@@ -93,7 +93,7 @@ func TestPrepareZipsDirectories(t *testing.T) {
 	writeFiles(t, dispatcher, map[string]string{"conf.d/available_vhosts/default.vhost": "x", "conf.dispatcher.d/available_farms/default.farm": "y", "opt-in/USE_SOURCES_DIRECTLY": ""})
 	require.NoError(t, os.Symlink("../available_farms/default.farm", filepath.Join(dispatcher, "conf.dispatcher.d", "enabled_farms")))
 
-	source, err := Prepare(dispatcher, "", nil)
+	source, err := Prepare(dispatcher, "", "", nil)
 	require.NoError(t, err)
 	assert.Equal(t, devconsole.ArtifactDispatcherConfig, source.Type)
 	assert.Equal(t, "dispatcher.zip", source.Name)
@@ -105,7 +105,7 @@ func TestPrepareZipsDirectories(t *testing.T) {
 
 	frontend := t.TempDir()
 	writeFiles(t, frontend, map[string]string{"dist/site.js": "js", "package.json": "{}", "src/site.ts": "ts", "node_modules/x/index.js": "x"})
-	source, err = Prepare(frontend, "", nil)
+	source, err = Prepare(frontend, "", "", nil)
 	require.NoError(t, err)
 	defer func() { _ = source.Close() }()
 	assert.Equal(t, devconsole.ArtifactFrontend, source.Type)
@@ -113,16 +113,16 @@ func TestPrepareZipsDirectories(t *testing.T) {
 
 	config := t.TempDir()
 	writeFiles(t, config, map[string]string{"api.yaml": "kind: API", "rde/cdn.yaml": "kind: CDN"})
-	source, err = Prepare(config, "", nil)
+	source, err = Prepare(config, "", "", nil)
 	require.NoError(t, err)
 	defer func() { _ = source.Close() }()
 	assert.Equal(t, devconsole.ArtifactEnvConfig, source.Type)
 	assert.Equal(t, "config.zip", source.Name)
 	assert.Equal(t, []string{"api.yaml", "rde/", "rde/cdn.yaml"}, zipNames(t, source.Path), "the files at the root, as the config pipeline reads them")
 
-	_, err = Prepare(t.TempDir(), "", nil)
+	_, err = Prepare(t.TempDir(), "", "", nil)
 	assert.ErrorContains(t, err, "neither a dispatcher configuration")
-	_, err = Prepare(frontend, devconsole.ArtifactBundle, nil)
+	_, err = Prepare(frontend, devconsole.ArtifactBundle, "", nil)
 	assert.ErrorContains(t, err, "a directory is installed only as")
 }
 
@@ -137,7 +137,7 @@ func TestPrepareDownloads(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	source, err := Prepare(server.URL+"/releases/core-1.0.0.jar?token=x", "", server.Client())
+	source, err := Prepare(server.URL+"/releases/core-1.0.0.jar?token=x", "", "", server.Client())
 	require.NoError(t, err)
 	assert.Equal(t, devconsole.ArtifactBundle, source.Type)
 	assert.Equal(t, "core-1.0.0.jar", source.Name)
@@ -146,6 +146,43 @@ func TestPrepareDownloads(t *testing.T) {
 	require.NoError(t, source.Close())
 	assert.NoFileExists(t, downloaded)
 
-	_, err = Prepare(server.URL+"/missing.jar", "", server.Client())
+	_, err = Prepare(server.URL+"/missing.jar", "", "", server.Client())
 	assert.ErrorContains(t, err, "404")
+}
+
+func TestPrepareContent(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"jcr_root/content/acme/logo.png":                       "png",
+		"jcr_root/content/acme/page/.content.xml":              "<jcr:root/>",
+		"jcr_root/content/acme/page/_jcr_content/.content.xml": "<jcr:root/>",
+		"jcr_root/content/acme/footer.xml":                     "<jcr:root/>",
+		"jcr_root/apps/acme/config/com.acme.Service.cfg.json":  "{}",
+		"notes.txt": "notes",
+	})
+	for file, expected := range map[string][2]string{
+		"jcr_root/content/acme/logo.png":                       {devconsole.ArtifactContentFile, "/content/acme/logo.png"},
+		"jcr_root/content/acme/page/.content.xml":              {devconsole.ArtifactContentXML, "/content/acme/page"},
+		"jcr_root/content/acme/page/_jcr_content/.content.xml": {devconsole.ArtifactContentXML, "/content/acme/page/_jcr_content"},
+		"jcr_root/content/acme/footer.xml":                     {devconsole.ArtifactContentXML, "/content/acme/footer"},
+		"jcr_root/apps/acme/config/com.acme.Service.cfg.json":  {devconsole.ArtifactConfig, "com.acme.Service.cfg.json"},
+	} {
+		source, err := Prepare(filepath.Join(dir, file), "", "", nil)
+		require.NoError(t, err, file)
+		assert.Equal(t, expected[0], source.Type, file)
+		assert.Equal(t, expected[1], source.ContentPath, file)
+	}
+
+	given, err := Prepare(filepath.Join(dir, "notes.txt"), "", "content/acme/notes.txt", nil)
+	require.NoError(t, err)
+	assert.Equal(t, devconsole.ArtifactContentFile, given.Type)
+	assert.Equal(t, "/content/acme/notes.txt", given.ContentPath, "a relative path would put the content nowhere")
+
+	_, err = Prepare(filepath.Join(dir, "notes.txt"), devconsole.ArtifactContentFile, "", nil)
+	assert.ErrorContains(t, err, "needs its repository path")
+	_, err = Prepare(filepath.Join(dir, "jcr_root/apps/acme/config/com.acme.Service.cfg.json"), "", "/apps/acme/config/x.json", nil)
+	assert.ErrorContains(t, err, "only with content-file or content-xml")
+	_, err = Prepare(filepath.Join(dir, "jcr_root"), "", "/content", nil)
+	assert.ErrorContains(t, err, "only with a single file")
 }

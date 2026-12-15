@@ -31,7 +31,7 @@ func TestCloudManagerLiveRDE(t *testing.T) {
 	const pid = "com.adobe.aemc.test.LiveRDE"
 	file := filepath.Join(t.TempDir(), pid+".cfg.json")
 	require.NoError(t, os.WriteFile(file, []byte(`{"enabled":true}`), 0o644))
-	source, err := rde.Prepare(file, "", nil)
+	source, err := rde.Prepare(file, "", "", nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _, _ = env.Delete(context.Background(), pid, rde.DeleteOptions{Timeout: 10 * time.Minute}) })
 

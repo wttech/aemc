@@ -46,7 +46,8 @@ const (
 
 // Prepare makes an artifact at location ready to upload: a local file, a directory (zipped, for a dispatcher configuration, a
 // frontend or an environment configuration) or an http(s) address (downloaded). The type is guessed from the content when kind is empty, as Adobe's plugin does.
-func Prepare(location string, kind string, client *http.Client) (*Source, error) {
+// path is the repository path of a content file or content XML; when empty, it is told from where the file lies under 'jcr_root'.
+func Prepare(location, kind, path string, client *http.Client) (*Source, error) {
 	if kind != "" && !lo.Contains(devconsole.ArtifactTypes(), kind) {
 		return nil, fmt.Errorf("artifact type '%s' is not supported; use one of: %s", kind, strings.Join(devconsole.ArtifactTypes(), ", "))
 	}
@@ -63,35 +64,87 @@ func Prepare(location string, kind string, client *http.Client) (*Source, error)
 			return nil, err
 		}
 	}
-	if err := source.resolve(local, kind); err != nil {
+	if err := source.resolve(local, kind, path); err != nil {
 		_ = source.Close()
 		return nil, err
 	}
 	return source, nil
 }
 
-func (s *Source) resolve(local, kind string) error {
+func (s *Source) resolve(local, kind, path string) error {
 	stat, err := os.Stat(local)
 	if err != nil {
 		return fmt.Errorf("artifact '%s' cannot be read: %w", local, err)
 	}
 	if stat.IsDir() {
+		if path != "" {
+			return fmt.Errorf("a repository path ('--path') is given only with a single file, not with directory '%s'", local)
+		}
 		return s.zipDirectory(local, kind)
 	}
+	located := absolute(path)
+	if located == "" {
+		located = repositoryPath(local)
+	}
 	if kind == "" {
-		if kind, err = guessType(local); err != nil {
+		if kind, err = guessType(local, located != ""); err != nil {
 			return err
 		}
 	}
 	s.Path, s.Name, s.Type, s.Size = local, filepath.Base(local), kind, stat.Size()
-	if kind == devconsole.ArtifactConfig {
+	switch {
+	case kind == devconsole.ArtifactConfig && path == "":
 		s.ContentPath = s.Name // the RDE takes the PID from it
+	case isContent(kind) && located == "":
+		return fmt.Errorf("%s '%s' needs its repository path: give '--path', or install it from where it lies under 'jcr_root'", kind, local)
+	case isContent(kind):
+		s.ContentPath = located
+	case path != "":
+		return fmt.Errorf("a repository path ('--path') is given only with %s or %s, not with %s", devconsole.ArtifactContentFile, devconsole.ArtifactContentXML, kind)
 	}
 	return nil
 }
 
-// guessType tells the type of an artifact file from its extension and, for a zip, its entries.
-func guessType(file string) (string, error) {
+// isContent tells the types put at a repository path.
+func isContent(kind string) bool {
+	return kind == devconsole.ArtifactContentFile || kind == devconsole.ArtifactContentXML
+}
+
+// absolute makes a repository path start at the root: the RDE takes a relative one but puts the content nowhere (Adobe behavior rde-content-path-relative).
+func absolute(path string) string {
+	if path == "" {
+		return ""
+	}
+	return "/" + strings.TrimLeft(path, "/")
+}
+
+// repositoryPath is the repository path of a file lying under 'jcr_root', as Adobe's plugin tells it: the folder of a '.content.xml',
+// the name without '.xml' of another XML file, else the file itself; empty when the file is not under 'jcr_root'. Names stay escaped
+// as FileVault writes them ('_jcr_content'): the RDE decodes them.
+func repositoryPath(file string) string {
+	const root = "/jcr_root/"
+	absolute, err := filepath.Abs(file)
+	if err != nil {
+		return ""
+	}
+	slashed := filepath.ToSlash(absolute)
+	index := strings.LastIndex(slashed, root)
+	if index < 0 {
+		return ""
+	}
+	path := "/" + slashed[index+len(root):]
+	switch {
+	case strings.HasSuffix(path, "/.content.xml"):
+		return strings.TrimSuffix(path, "/.content.xml")
+	case strings.HasSuffix(path, ".xml"):
+		return strings.TrimSuffix(path, ".xml")
+	}
+	return path
+}
+
+// guessType tells the type of an artifact file from its extension and, for a zip, its entries; a file of another kind is content
+// when its repository path is known.
+func guessType(file string, located bool) (string, error) {
 	switch strings.ToLower(filepath.Ext(file)) {
 	case ".jar":
 		return devconsole.ArtifactBundle, nil
@@ -116,8 +169,16 @@ func guessType(file string) (string, error) {
 		case lo.ContainsBy(archive.File, func(f *zip.File) bool { return isYAML(f.Name) }):
 			return devconsole.ArtifactEnvConfig, nil
 		}
+	case ".xml":
+		if located {
+			return devconsole.ArtifactContentXML, nil
+		}
+	default:
+		if located {
+			return devconsole.ArtifactContentFile, nil
+		}
 	}
-	return "", fmt.Errorf("type of artifact '%s' cannot be told from its content; name it with '--type' (%s)", file, strings.Join(devconsole.ArtifactTypes(), ", "))
+	return "", fmt.Errorf("type of artifact '%s' cannot be told from its content; name it with '--type' (%s), or give a content file its repository path with '--path'", file, strings.Join(devconsole.ArtifactTypes(), ", "))
 }
 
 // zipDirectory packs a dispatcher configuration or an environment configuration (the whole directory), or a frontend ('dist' and

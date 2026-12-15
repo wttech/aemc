@@ -203,6 +203,13 @@ A service holds only a few log configurations and refuses another one with `405 
 - Handled in: `createLog` (`pkg/rde/logs.go`) lists them and removes the oldest with `--replace`; `FollowLog` removes its own also when interrupted.
 - Tests: `TestRDEFollowLogReplacesOldest`
 
+### `rde-content-path-relative`
+
+A content file or content XML given a relative repository path (`content/acme/logo.png`), as Adobe's plugin tells it from `jcr_root`, is reported `completed` while nothing is put anywhere in the repository.
+
+- Handled in: `absolute` (`pkg/rde/artifact.go`) makes every repository path start at the root.
+- Tests: `TestPrepareContent`, `TestRDEInstallContentFile`
+
 ### `rde-runtime-allowlist`
 
 The runtime endpoints (`/runtime/<service>/...`, among them the logs) answer `403` with the detail "IMS Client ID not allowlisted" until the credential's client ID is listed under `allowedClientIDs` in a configuration of kind `API`, deployed by the config pipeline or, on an RDE, installed as `env-config`; access to the instance alone is not enough, while the RDE endpoints (`/rde-updates`, `/rde-runtime`) answer without it.

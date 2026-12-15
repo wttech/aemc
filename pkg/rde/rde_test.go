@@ -155,7 +155,7 @@ func TestRDEInstallAwaitsUpdate(t *testing.T) {
 	})
 	file := filepath.Join(t.TempDir(), "com.acme.Service.cfg.json")
 	require.NoError(t, os.WriteFile(file, []byte(`{"enabled":true}`), 0o644))
-	source, err := Prepare(file, "", nil)
+	source, err := Prepare(file, "", "", nil)
 	require.NoError(t, err)
 
 	result, err := fake.rde().Install(context.Background(), *source, InstallOptions{Service: "author", Timeout: time.Minute})
@@ -168,6 +168,24 @@ func TestRDEInstallAwaitsUpdate(t *testing.T) {
 	assert.Equal(t, 2, fake.count("GET /rde-updates/7"), "read while the RDE asks to come back")
 }
 
+func TestRDEInstallContentFile(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRDE(t, map[string][]reply{
+		"POST /rde-updates":       {{status: http.StatusCreated, body: updateCreated, location: "{server}/share/7/logo.png?sig=secret"}},
+		"PUT /rde-updates/7":      {{body: update("completed")}},
+		"GET /rde-updates/7/logs": {{body: ""}},
+	})
+	file := filepath.Join(t.TempDir(), "jcr_root", "content", "acme", "logo.png")
+	require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
+	require.NoError(t, os.WriteFile(file, []byte("png"), 0o644))
+	source, err := Prepare(file, "", "", nil)
+	require.NoError(t, err)
+
+	_, err = fake.rde().Install(context.Background(), *source, InstallOptions{Service: "author", Timeout: time.Minute})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"service":"author","fileSize":3,"type":"content-file","metadata":{"name":"logo.png"},"contentPath":"/content/acme/logo.png"}`, fake.bodiesOf("POST /rde-updates")[0])
+}
+
 func TestRDEInstallFailed(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRDE(t, map[string][]reply{
@@ -177,7 +195,7 @@ func TestRDEInstallFailed(t *testing.T) {
 	})
 	file := filepath.Join(t.TempDir(), "a.jar")
 	require.NoError(t, os.WriteFile(file, []byte("jar"), 0o644))
-	source, err := Prepare(file, "", nil)
+	source, err := Prepare(file, "", "", nil)
 	require.NoError(t, err)
 	assert.Equal(t, devconsole.ArtifactBundle, source.Type)
 
@@ -195,7 +213,7 @@ func TestRDEInstallBusy(t *testing.T) {
 	})
 	file := filepath.Join(t.TempDir(), "a.jar")
 	require.NoError(t, os.WriteFile(file, []byte("jar"), 0o644))
-	source, err := Prepare(file, "", nil)
+	source, err := Prepare(file, "", "", nil)
 	require.NoError(t, err)
 
 	_, err = fake.rde().Install(context.Background(), *source, InstallOptions{Timeout: time.Minute})
@@ -214,7 +232,7 @@ func TestRDEInstallTimeout(t *testing.T) {
 	})
 	file := filepath.Join(t.TempDir(), "a.jar")
 	require.NoError(t, os.WriteFile(file, []byte("jar"), 0o644))
-	source, err := Prepare(file, "", nil)
+	source, err := Prepare(file, "", "", nil)
 	require.NoError(t, err)
 
 	_, err = fake.rde().Install(context.Background(), *source, InstallOptions{Timeout: 20 * time.Millisecond})
@@ -230,7 +248,7 @@ func TestRDEUploadHidesSignature(t *testing.T) {
 	})
 	file := filepath.Join(t.TempDir(), "a.jar")
 	require.NoError(t, os.WriteFile(file, []byte("jar"), 0o644))
-	source, err := Prepare(file, "", nil)
+	source, err := Prepare(file, "", "", nil)
 	require.NoError(t, err)
 
 	_, err = fake.rde().Install(context.Background(), *source, InstallOptions{Timeout: time.Minute})

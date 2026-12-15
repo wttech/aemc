@@ -1262,6 +1262,8 @@ aem cm rde status --environment acme-rde                                 # OSGi 
 aem cm rde install all/target/acme.all-1.0.0.zip                         # a content package; a .jar is a bundle, a .json an OSGi configuration
 aem cm rde install dispatcher/src                                        # a dispatcher configuration or a built frontend, given as a directory
 aem cm rde install core/target/acme.core-1.0.0.jar --service author      # on one service only
+aem cm rde install ui.content/src/main/content/jcr_root/content/acme/en/.content.xml  # a node, put at '/content/acme/en'
+aem cm rde install logo.png --path /content/dam/acme/logo.png            # a file, put at the repository path given
 aem cm rde delete com.acme.core                                          # a bundle by symbolic name, or a configuration by PID
 aem cm rde logs --logger debug=com.acme --duration 10m                   # follow the author's log
 aem cm rde history --update 12                                           # an update with its log
@@ -1269,8 +1271,8 @@ aem cm rde restart
 aem cm rde reset --yes                                                   # remove everything installed, content included
 ```
 
-- **Awaited:** `install` and `delete` wait until the RDE has applied the change and show its log; a failed update exits with 2, a time-out with 4, and an RDE busy with another change with 5 (`--force` takes over an installation whose upload never came). Deleting what is not installed changes nothing. A staged update, applied only after a restart, is a warning; `--restart` restarts at once.
-- **Types:** content packages (`jcr_root/`), OSGi bundles (`.jar`), OSGi configurations (`.json` named after the PID), dispatcher configurations (`conf.dispatcher.d/`), frontends (`dist/` and `package.json`) and environment configurations of the config pipeline (`.yaml` files, such as `cdn.yaml` or `api.yaml`, with `envTypes: ["rde"]`) are told from the file; `--type` names it otherwise. A directory is zipped, and an http(s) address downloaded, first.
+- **Awaited:** `install` and `delete` wait until the RDE has applied the change and show its log; a failed update exits with 2, a time-out with 4, and an RDE busy with another change with 5 (`--force` takes over an installation whose upload never came). Deleting what is not installed changes nothing; `delete` removes bundles and configurations, while content stays until a `reset`. A staged update, applied only after a restart, is a warning; `--restart` restarts at once.
+- **Types:** content packages (`jcr_root/`), OSGi bundles (`.jar`), OSGi configurations (`.json` named after the PID), content files and content XML (`.xml`, such as `.content.xml`) lying under `jcr_root/` or given `--path`, dispatcher configurations (`conf.dispatcher.d/`), frontends (`dist/` and `package.json`) and environment configurations of the config pipeline (`.yaml` files, such as `cdn.yaml` or `api.yaml`, with `envTypes: ["rde"]`) are told from the file; `--type` names it otherwise. A directory is zipped, and an http(s) address downloaded, first.
 - **Logs:** `logs` follows what the named loggers log from the moment it starts, until Ctrl+C or `--duration`. A service holds only a few log configurations: the one it adds is removed at the end, and `--replace` removes the oldest when none is free.
 - **Reset** removes the code and the content and cannot be undone, so it is confirmed in a terminal, or with `--yes` elsewhere; `--keep-mutable-content` keeps the content.
 - **Credentials:** the Cloud Manager credential reaches the RDE through the undocumented AEM Developer Console API on its author host (`instance.cloud.devconsole.path`), as Adobe's plugin does, so it also needs access to that AEM instance, and `logs` needs its client ID allowlisted; see [getting a credential](#getting-a-cloud-manager-credential).

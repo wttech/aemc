@@ -21,6 +21,8 @@ const (
 	ArtifactBundle           = "osgi-bundle"
 	ArtifactConfig           = "osgi-config"
 	ArtifactContentPackage   = "content-package"
+	ArtifactContentFile      = "content-file" // a single file put at a repository path
+	ArtifactContentXML       = "content-xml"  // a node in FileVault XML ('.content.xml') put at a repository path
 	ArtifactDispatcherConfig = "dispatcher-config"
 	ArtifactFrontend         = "frontend"
 	ArtifactEnvConfig        = "env-config"
@@ -28,7 +30,7 @@ const (
 
 // ArtifactTypes are the artifact types AEM Compose installs.
 func ArtifactTypes() []string {
-	return []string{ArtifactBundle, ArtifactConfig, ArtifactContentPackage, ArtifactDispatcherConfig, ArtifactFrontend, ArtifactEnvConfig}
+	return []string{ArtifactBundle, ArtifactConfig, ArtifactContentPackage, ArtifactContentFile, ArtifactContentXML, ArtifactDispatcherConfig, ArtifactFrontend, ArtifactEnvConfig}
 }
 
 // Update statuses; an update is pending until it is completed, failed or staged.

@@ -99,7 +99,9 @@ func (c *CLI) cmRDEInstallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "install <file|directory|url>",
 		Short: "Install an artifact on the RDE and await its update",
-		Long: "Install a content package, an OSGi bundle (.jar), an OSGi configuration (.json named after its PID), a dispatcher configuration or a frontend.\n" +
+		Long: "Install a content package, an OSGi bundle (.jar), an OSGi configuration (.json named after its PID), a content file or content XML, a dispatcher configuration,\n" +
+			"a frontend or an environment configuration.\n" +
+			"A content file or content XML (.xml, such as '.content.xml') is put at the repository path given by '--path', or told from where it lies under 'jcr_root'.\n" +
 			"A dispatcher configuration or a built frontend may be given as a directory; it is zipped. An http(s) address is downloaded first.\n" +
 			"The type is told from the file unless '--type' names it. The update is awaited; a failed one exits with 2, a busy RDE with 5.",
 		Args: cobra.ExactArgs(1),
@@ -107,6 +109,7 @@ func (c *CLI) cmRDEInstallCmd() *cobra.Command {
 			ctx, stop := interruptible()
 			defer stop()
 			kind, _ := cmd.Flags().GetString("type")
+			path, _ := cmd.Flags().GetString("path")
 			service, ok := c.rdeServiceFlag(cmd)
 			if !ok {
 				return
@@ -118,7 +121,7 @@ func (c *CLI) cmRDEInstallCmd() *cobra.Command {
 			if !ok {
 				return
 			}
-			source, err := rde.Prepare(args[0], kind, env.Upload)
+			source, err := rde.Prepare(args[0], kind, path, env.Upload)
 			if err != nil {
 				c.Error(err)
 				return
@@ -142,6 +145,7 @@ func (c *CLI) cmRDEInstallCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().String("type", "", fmt.Sprintf("Type of the artifact: %s (default: told from the file)", strings.Join(devconsole.ArtifactTypes(), ", ")))
+	cmd.Flags().String("path", "", "Repository path of a content file or content XML, e.g. '/content/dam/acme/logo.png' (default: told from where it lies under 'jcr_root')")
 	cmd.Flags().String("service", "", "Service to install on: author or publish (default: both)")
 	cmd.Flags().Bool("force", false, "Install even while the RDE waits for the upload of an earlier installation")
 	cmd.Flags().Bool("restart", false, "Restart the RDE after the installation, for the rare change that needs it")

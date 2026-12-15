@@ -460,6 +460,14 @@ cm:
       ready: ["ready"]
       # Statuses after which an environment does not become ready by waiting, e.g. a failed update
       failure: ["failed", "deploy_failed"]
+    # Reading environment logs ('environment log download|tail')
+    log:
+      # How often a followed log is read again
+      interval: 2s
+      # Time limit of reading a log
+      timeout: 10m
+      # Lines of the log shown before following it
+      tail_lines: 10
     # Awaiting variable changes ('variable save|delete --await'), by the status of each changed variable
     variable:
       status:

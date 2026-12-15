@@ -750,6 +750,14 @@ cm:
       ready: ["ready"]
       # Statuses after which an environment does not become ready by waiting, e.g. a failed update
       failure: ["failed", "deploy_failed"]
+    # Reading environment logs ('environment log download|tail')
+    log:
+      # How often a followed log is read again
+      interval: 2s
+      # Time limit of reading a log
+      timeout: 10m
+      # Lines of the log shown before following it
+      tail_lines: 10
     # Awaiting variable changes ('variable save|delete --await'), by the status of each changed variable
     variable:
       status:
@@ -1018,6 +1026,7 @@ This is experimental: Adobe offers no public API for hibernation, so AEM Compose
 - **Releases decided from CI:** approvals, managed and paused deployments are advanced or cancelled by a command that is safe to repeat; a quality gate is overridden only when asked.
 - **Variables as code:** environment and pipeline variables are kept in a file in the repository and saved from CI, sending only what changed, so an environment is not updated for nothing ([details](#variables)).
 - **Why it failed, in the job log:** the end of the failed step's log is shown, and a Markdown summary and a JUnit report put steps and quality-gate metrics into the CI's own views.
+- **Environment logs at hand:** the logs of author, publish, dispatcher and CDN are listed, downloaded complete up to now, and followed live across midnight ([details](#environment-logs)).
 - **One binary:** the same command on Linux, macOS and Windows, in GitHub Actions, GitLab CI or locally, instead of scripts around `curl` and `jq`.
 
 A release to production from CI in one command: a run someone else left on the pipeline is cancelled, the production approval is advanced as soon as it waits, and the same summary goes to the CI job.
@@ -1038,6 +1047,7 @@ aem cm execution advance --pipeline "Prod Deploy" --current --step approval:prod
 aem cm execution step log --pipeline "Prod Deploy" --current --step deploy:prod --follow
 aem cm environment await --environment acme-stage
 aem cm environment variable save --environment acme-dev --input-file variables/dev.yml --await
+aem cm environment log tail --environment acme-dev --service publish --name aemerror
 aem cm pipeline run --pipeline "Dev Deploy" --publish --await
 ```
 
@@ -1075,7 +1085,7 @@ Deployment Manager is enough for every command; give no more, as the credential 
 |---|---|
 | `pipeline run`, `execution advance`, `execution cancel` | Deployment Manager, Business Owner, Program Manager |
 | `pipeline cache-delete` | Deployment Manager |
-| `execution step log`, the log tail of a failed step | Deployment Manager, Developer |
+| `execution step log`, the log tail of a failed step, `environment log list\|download\|tail` | Deployment Manager, Developer |
 | `environment variable save\|delete`, `pipeline variable save\|delete` | Deployment Manager |
 
 A 403 from Cloud Manager means the credential has no product profile with a role the command needs. Tokens from the AEM Developer Console (instance technical accounts, Local Development Tokens) are not accepted by Cloud Manager.
@@ -1107,6 +1117,23 @@ aem cm environment variable delete --environment acme-dev --name API_HOST --serv
 - An environment must be ready to take a change: a hibernated one is refused with how to wake it, a busy one exits with 5 (busy) for a retry. Each change updates the environment, which may take longer than half an hour. `--await` waits until every change is applied, judged by `cm.environment.variable.status.*`; a failed change, or an environment whose update failed (`cm.environment.status.failure`, also ending `environment await`), exits with 2.
 - `delete` skips an absent variable, so it is safe to repeat. A deleted secret cannot be restored, so `delete` asks in a terminal and, elsewhere, refuses without `--yes`, as `gh`, Terraform's `-auto-approve` and the Azure CLI do: a job file that deletes says so explicitly.
 - The debug log of Cloud Manager requests hides secret values.
+
+### Environment logs
+
+`environment log` lists, downloads and follows the logs Cloud Manager keeps of an environment for the last seven days (UTC): `aemerror`, `aemaccess`, `aemrequest` and `cdn` of `author`, `publish` and `preview_publish`, and `httpderror`, `httpdaccess` and `aemdispatcher` of `dispatcher` and `preview_dispatcher`. `environment read` shows which ones an environment keeps.
+
+```shell
+aem cm environment log list --environment acme-dev --service publish --days 3
+aem cm environment log download --environment acme-dev --service publish --name aemerror --file publish-error.log
+aem cm environment log download --environment acme-dev --service dispatcher --name httpdaccess --date 2026-12-14 > access.log
+aem cm environment log tail --environment acme-dev --service publish --name aemerror --lines 50
+```
+
+- `download` writes the newest day, the day of `--date`, or the last `--days` one after another, oldest first. The newest day is read as it is being written, so it is complete up to now; Cloud Manager's compressed copy lags it by about half an hour.
+- `tail` shows the last lines (`--lines`, `cm.environment.log.tail_lines`) and then what is added, every `cm.environment.log.interval`, until Ctrl+C. After midnight (UTC) it goes on with the next day's log, and an expired storage address is renewed.
+- The log goes to `--file`, else to the standard output, which needs the text output format.
+- A day on which nothing was logged has no log at all, so a hibernated environment has none of today: the newest log is then shown with a warning naming the environment's status. `--days 1` means today and yesterday, as Cloud Manager counts it.
+- Logs are read from the signed storage addresses Cloud Manager gives, without sending the credentials there; the addresses are hidden in the debug log.
 
 ### Running pipelines from CI
 

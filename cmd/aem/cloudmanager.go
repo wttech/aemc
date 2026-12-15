@@ -79,9 +79,10 @@ func (c *CLI) cmEnvironmentCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "environment",
 		Aliases: []string{"env"},
-		Short:   "Read Cloud Manager environments and manage their variables",
+		Short:   "Read Cloud Manager environments, manage their variables and read their logs",
 	}
 	cmd.AddCommand(c.cmEnvironmentVariableCmd())
+	cmd.AddCommand(c.cmEnvironmentLogCmd())
 	cmd.AddCommand(&cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
@@ -938,6 +939,15 @@ func (c *CLI) durationFlag(cmd *cobra.Command, name, key string) time.Duration {
 		return value
 	}
 	return c.config.Values().GetDuration(key)
+}
+
+// intFlag is the flag when given, else the config value of key.
+func (c *CLI) intFlag(cmd *cobra.Command, name, key string) int {
+	if cmd.Flags().Changed(name) {
+		value, _ := cmd.Flags().GetInt(name)
+		return value
+	}
+	return c.config.Values().GetInt(key)
 }
 
 // interruptible is a context done on Ctrl+C or when a CI job is cancelled (SIGTERM), so a wait ends with a hint instead of being killed.

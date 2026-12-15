@@ -63,6 +63,30 @@ func AwaitEnvironment(ctx context.Context, name string, read func(context.Contex
 	}
 }
 
+// AwaitEnvironmentChange awaits an environment that was just told to change, e.g. reset: it may still read ready for a moment,
+// so a ready status counts only once another status was seen or settle has passed (Adobe behavior cm-rde-reset-lag).
+func AwaitEnvironmentChange(ctx context.Context, name string, read func(context.Context) (*Environment, error), settings EnvironmentSettings, settle, timeout time.Duration) (*Environment, error) {
+	deadline := time.Now().Add(timeout)
+	settled := time.Now().Add(settle)
+	for time.Now().Before(settled) {
+		readCtx, cancel := readContext(ctx, deadline, settings.RequestTimeout)
+		environment, err := read(readCtx)
+		cancel()
+		switch {
+		case err == nil && !lo.Contains(settings.Ready, environment.Status):
+			return AwaitEnvironment(ctx, name, read, settings, time.Until(deadline))
+		case err != nil && ctx.Err() != nil:
+			return nil, fmt.Errorf("awaiting environment %s interrupted", fmtx.Quote(name))
+		case err != nil && !Transient(err):
+			return nil, err
+		}
+		if err := pause(ctx, min(settings.Interval, time.Until(settled))); err != nil {
+			return nil, fmt.Errorf("awaiting environment %s interrupted", fmtx.Quote(name))
+		}
+	}
+	return AwaitEnvironment(ctx, name, read, settings, time.Until(deadline))
+}
+
 // EnvironmentFailedError tells that an environment has a failure status, so it will not become ready by waiting.
 type EnvironmentFailedError struct {
 	Environment Environment

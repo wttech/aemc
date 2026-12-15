@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-resty/resty/v2"
+	"github.com/wttech/aemc/pkg/common/httpx"
 	"golang.org/x/oauth2"
 )
 
@@ -99,16 +99,8 @@ func repeatable(method string) bool {
 // retryAfter honours the 'Retry-After' header of a 429 or 503 (in seconds), capped by the maximum retry wait;
 // without it, the exponential backoff applies.
 func retryAfter(_ *resty.Client, response *resty.Response) (time.Duration, error) {
-	return RetryAfter(response.Header().Get("Retry-After")), nil
-}
-
-// RetryAfter parses a 'Retry-After' header given in seconds; zero when it is missing or a date.
-func RetryAfter(value string) time.Duration {
-	seconds, err := strconv.Atoi(strings.TrimSpace(value))
-	if err != nil || seconds <= 0 {
-		return 0
-	}
-	return time.Duration(seconds) * time.Second
+	wait, _ := httpx.RetryAfter(response.Header().Get("Retry-After"))
+	return wait, nil
 }
 
 // Rel is the key of an Adobe link relation, e.g. Rel("pipelines").

@@ -41,6 +41,26 @@ func NewCloudManager(aem *AEM) *CloudManager {
 // Client builds the API client; the token is shared for the whole run through the IMS manager.
 func (m *CloudManager) Client() (*cm.Client, error) {
 	cv := m.aem.config.Values()
+	transport, err := m.transport()
+	if err != nil {
+		return nil, err
+	}
+	return cm.New(cm.Options{
+		EntryURL:     cv.GetString("cm.api.entry_url"),
+		RelPrefix:    cv.GetString("cm.api.rel_prefix"),
+		Transport:    transport,
+		Timeout:      cv.GetDuration("cm.api.timeout"),
+		Retries:      cv.GetInt("cm.api.retries"),
+		RetryWait:    cv.GetDuration("cm.api.retry_wait"),
+		RetryMaxWait: cv.GetDuration("cm.api.retry_max_wait"),
+		Debug:        cv.GetBool("cm.api.debug"),
+		RequestLog:   redactCloudManagerRequestLog,
+		ResponseLog:  redactCloudManagerResponseLog,
+	}), nil
+}
+
+// transport authorizes requests with the Cloud Manager credentials, also those to the AEM Developer Console API of an RDE.
+func (m *CloudManager) transport() (*cloudManagerTransport, error) {
 	credentials, err := m.credentials()
 	if err != nil {
 		return nil, err
@@ -50,18 +70,7 @@ func (m *CloudManager) Client() (*cm.Client, error) {
 		return nil, err
 	}
 	apiKey, orgID := credentials.Headers()
-	return cm.New(cm.Options{
-		EntryURL:     cv.GetString("cm.api.entry_url"),
-		RelPrefix:    cv.GetString("cm.api.rel_prefix"),
-		Transport:    &cloudManagerTransport{source: source, apiKey: apiKey, orgID: orgID, base: http.DefaultTransport.(*http.Transport).Clone()},
-		Timeout:      cv.GetDuration("cm.api.timeout"),
-		Retries:      cv.GetInt("cm.api.retries"),
-		RetryWait:    cv.GetDuration("cm.api.retry_wait"),
-		RetryMaxWait: cv.GetDuration("cm.api.retry_max_wait"),
-		Debug:        cv.GetBool("cm.api.debug"),
-		RequestLog:   redactCloudManagerRequestLog,
-		ResponseLog:  redactCloudManagerResponseLog,
-	}), nil
+	return &cloudManagerTransport{source: source, apiKey: apiKey, orgID: orgID, base: http.DefaultTransport.(*http.Transport).Clone()}, nil
 }
 
 func (m *CloudManager) credentials() (cm.Credentials, error) {

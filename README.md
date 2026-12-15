@@ -1150,6 +1150,7 @@ data:
 - The key is `cm.cdn.purge.key` (`AEM_CM_CDN_PURGE_KEY`), or read from standard input, hidden in a terminal; it never is a flag and is hidden in the debug log.
 - Purges go to the environment's publish tier (`--tier preview` for preview, `--domain` for a custom domain), built from `cm.cdn.url`.
 - A path is purged by its own request; surrogate keys go together in one. `--soft` marks the content stale instead of removing it, so the CDN still serves it while fetching a fresh copy. Purging everything empties the cache at once and loads the origin with every next request, so `--all` asks in a terminal and elsewhere refuses without `--yes`.
+- A new or changed `cdn.yaml` takes a few minutes to reach the CDN after its config pipeline finishes; purges sent meanwhile are refused with 401.
 - A refused purge (401 or 403) exits with 1 and says what to check: the key, and whether `cdn.yaml` has a purge rule for the tier or domain. Rate limits and outages are retried.
 
 ### Running pipelines from CI

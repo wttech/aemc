@@ -1,0 +1,64 @@
+{
+  "_links": {
+    "self": {
+      "href": "/api/program/1/environment/100/logs?service=%5Bpublish%5D&name=%5Baemerror%5D&days=1",
+      "templated": false
+    }
+  },
+  "_embedded": {
+    "downloads": [
+      {
+        "_links": {
+          "http://ns.adobe.com/adobecloud/rel/logs/download": {
+            "href": "/api/program/1/environment/100/logs/download?service=publish&name=aemerror&date=2026-03-02",
+            "templated": false
+          },
+          "http://ns.adobe.com/adobecloud/rel/logs/tail": {
+            "href": "{{blob}}/logs/publish_aemerror_2026-03-02.log?sv=2019-02-02&sr=b&sp=r&sig=synthetic"
+          }
+        },
+        "service": "publish",
+        "name": "aemerror",
+        "date": "2026-03-02",
+        "programId": 1,
+        "environmentId": 100
+      },
+      {
+        "_links": {
+          "http://ns.adobe.com/adobecloud/rel/logs/download": {
+            "href": "/api/program/1/environment/100/logs/download?service=publish&name=aemerror&date=2026-03-01",
+            "templated": false
+          }
+        },
+        "service": "publish",
+        "name": "aemerror",
+        "date": "2026-03-01",
+        "programId": 1,
+        "environmentId": 100
+      },
+      {
+        "_links": {
+          "http://ns.adobe.com/adobecloud/rel/logs/download": {
+            "href": "/api/program/1/environment/100/logs/download?service=dispatcher&name=httpderror&date=2026-03-02",
+            "templated": false
+          },
+          "http://ns.adobe.com/adobecloud/rel/logs/tail": {
+            "href": "{{blob}}/logs/dispatcher_httpderror_2026-03-02.log?sv=2019-02-02&sr=b&sp=r&sig=synthetic"
+          }
+        },
+        "service": "dispatcher",
+        "name": "httpderror",
+        "date": "2026-03-02",
+        "programId": 1,
+        "environmentId": 100
+      }
+    ]
+  },
+  "service": [
+    "publish"
+  ],
+  "name": [
+    "aemerror"
+  ],
+  "days": 1
+}

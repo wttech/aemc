@@ -14,21 +14,22 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// LogReader reads step logs from the signed, short-lived addresses Cloud Manager gives. The addresses are outside the
-// Cloud Manager API and carry their own authorization, so no credentials are sent there.
+// LogReader reads step and environment logs from the signed, short-lived addresses Cloud Manager gives. The addresses are
+// outside the Cloud Manager API and carry their own authorization, so no credentials are sent there.
 type LogReader struct {
 	http *http.Client
 	// Interval is how often a followed log is read again.
 	Interval time.Duration
+	now      func() time.Time
 }
 
 func NewLogReader(timeout, interval time.Duration) LogReader {
-	return LogReader{http: &http.Client{Timeout: timeout}, Interval: interval}
+	return LogReader{http: &http.Client{Timeout: timeout}, Interval: interval, now: time.Now}
 }
 
 // Download copies the whole log.
 func (r LogReader) Download(ctx context.Context, address string, w io.Writer) error {
-	response, err := r.get(ctx, address, 0)
+	response, err := r.get(ctx, http.MethodGet, address, "")
 	if err != nil {
 		return err
 	}
@@ -42,7 +43,7 @@ func (r LogReader) Download(ctx context.Context, address string, w io.Writer) er
 
 // Tail is the last lines of the log; a line longer than maxLineLength is cut, so a huge line cannot hide the tail.
 func (r LogReader) Tail(ctx context.Context, address string, lines int) ([]string, error) {
-	response, err := r.get(ctx, address, 0)
+	response, err := r.get(ctx, http.MethodGet, address, "")
 	if err != nil {
 		return nil, err
 	}
@@ -86,11 +87,11 @@ func readLine(reader *bufio.Reader) (string, error) {
 	}
 }
 
-// ErrFollowInterrupted tells that following a log was stopped, e.g. by Ctrl+C or a cancelled CI job.
+// ErrFollowInterrupted tells that following a step log was stopped, e.g. by Ctrl+C or a cancelled CI job.
 var ErrFollowInterrupted = errors.New("following the step log interrupted")
 
 // errAddressRefused tells that storage refused a signed address, which happens once it has expired.
-var errAddressRefused = errors.New("storage refused the signed address of the step log")
+var errAddressRefused = errors.New("storage refused the signed address of the log")
 
 // maxFollowFailures is how many reads of the step state in a row may fail in passing before following gives up.
 const maxFollowFailures = 10
@@ -146,7 +147,11 @@ func (r LogReader) Follow(ctx context.Context, address func(context.Context) (st
 
 // readFrom copies the log from offset on; zero when nothing was added (416) or the log is not written yet (404).
 func (r LogReader) readFrom(ctx context.Context, address string, offset int64, w io.Writer) (int64, error) {
-	response, err := r.get(ctx, address, offset)
+	byteRange := ""
+	if offset > 0 {
+		byteRange = fmt.Sprintf("bytes=%d-", offset)
+	}
+	response, err := r.get(ctx, http.MethodGet, address, byteRange)
 	if err != nil {
 		return 0, err
 	}
@@ -168,24 +173,25 @@ func (r LogReader) readFrom(ctx context.Context, address string, offset int64, w
 	}
 }
 
-func (r LogReader) get(ctx context.Context, address string, offset int64) (*http.Response, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+// get reads a log, a part of it when byteRange is given, e.g. 'bytes=100-'.
+func (r LogReader) get(ctx context.Context, method, address, byteRange string) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, method, address, nil)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read step log: %w", redactAddress(err))
+		return nil, fmt.Errorf("cannot read log: %w", redactAddress(err))
 	}
-	if offset > 0 {
-		request.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	if byteRange != "" {
+		request.Header.Set("Range", byteRange)
 	}
 	response, err := r.http.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read step log: %w", redactAddress(err))
+		return nil, fmt.Errorf("cannot read log: %w", redactAddress(err))
 	}
 	return response, nil
 }
 
 // logStatusError reports a failed read without the address, whose query is a secret granting access to the log.
 func logStatusError(response *http.Response) error {
-	return fmt.Errorf("cannot read step log: storage answered with %s", response.Status)
+	return fmt.Errorf("cannot read log: storage answered with %s", response.Status)
 }
 
 // redactAddress drops the signed address from a transport error, as its query grants access to the log.
@@ -197,11 +203,16 @@ func redactAddress(err error) error {
 	return err
 }
 
-// signedAddress matches the signed address of a step log in an API response.
-var signedAddress = regexp.MustCompile(`("redirect"\s*:\s*)"[^"]*"`)
+// signedAddress matches the signed address of a log in an API response: a redirect, or a link to a live log, whose query
+// holds the signature.
+var (
+	signedAddress = regexp.MustCompile(`("redirect"\s*:\s*)"[^"]*"`)
+	signedLink    = regexp.MustCompile(`("href"\s*:\s*"https?://[^"?]*)\?[^"]*"`)
+)
 
-// RedactSignedAddresses hides the signed addresses of step logs in an API response body, e.g. in the debug log,
+// RedactSignedAddresses hides the signed addresses of logs in an API response body, e.g. in the debug log,
 // as each grants access to a log.
 func RedactSignedAddresses(body string) string {
-	return signedAddress.ReplaceAllString(body, `$1"<redacted>"`)
+	body = signedAddress.ReplaceAllString(body, `$1"<redacted>"`)
+	return signedLink.ReplaceAllString(body, `$1?<redacted>"`)
 }

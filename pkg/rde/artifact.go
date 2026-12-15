@@ -246,7 +246,7 @@ func isYAML(name string) bool {
 // hasYAML tells whether a directory holds a configuration file of the config pipeline anywhere below it.
 func hasYAML(dir string) bool {
 	found := false
-	_ = filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() && isYAML(d.Name()) {
 			found = true
 			return filepath.SkipAll

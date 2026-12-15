@@ -94,7 +94,8 @@ func (f *fakeCloudManager) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(max(reply.status, http.StatusOK))
-		_, _ = w.Write(data)
+		// '{server}' in a fixture is the fake's own address, e.g. the author host of an RDE it also serves
+		_, _ = w.Write([]byte(strings.ReplaceAll(string(data), "{server}", f.server.URL)))
 		return
 	}
 	w.WriteHeader(reply.status)
@@ -111,6 +112,12 @@ func (f *fakeCloudManager) bodiesOf(route string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.bodies[route]
+}
+
+func (f *fakeCloudManager) lastRequest() *http.Request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.requests[len(f.requests)-1]
 }
 
 func (f *fakeCloudManager) firstRequest() *http.Request {

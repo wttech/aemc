@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
-	"github.com/wttech/aemc/pkg/cm"
+	"github.com/wttech/aemc/pkg/common/httpx"
 )
 
 // Headers of a purge request.
@@ -87,7 +87,8 @@ func New(opts Options) *Purger {
 		SetRetryWaitTime(opts.RetryWait).
 		SetRetryMaxWaitTime(opts.RetryMaxWait).
 		SetRetryAfter(func(_ *resty.Client, response *resty.Response) (time.Duration, error) {
-			return cm.RetryAfter(response.Header().Get("Retry-After")), nil
+			wait, _ := httpx.RetryAfter(response.Header().Get("Retry-After"))
+			return wait, nil
 		}).
 		AddRetryCondition(transient).
 		SetRedirectPolicy(resty.NoRedirectPolicy()). // the key goes to the named domain only

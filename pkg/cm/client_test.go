@@ -7,21 +7,10 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"golang.org/x/oauth2"
 )
-
-func TestRetryAfter(t *testing.T) {
-	t.Parallel()
-	assert.Equal(t, 30*time.Second, RetryAfter("30"))
-	assert.Equal(t, 30*time.Second, RetryAfter(" 30 "))
-	assert.Zero(t, RetryAfter(""))
-	assert.Zero(t, RetryAfter("0"))
-	assert.Zero(t, RetryAfter("-5"))
-	assert.Zero(t, RetryAfter("Wed, 21 Oct 2026 07:28:00 GMT"), "a date falls back to the backoff")
-}
 
 func TestPermanent(t *testing.T) {
 	t.Parallel()

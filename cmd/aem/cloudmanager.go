@@ -37,6 +37,7 @@ func (c *CLI) cloudManagerCmd() *cobra.Command {
 	cmd.AddCommand(c.cmExecutionCmd())
 	cmd.AddCommand(c.cmRepositoryCmd())
 	cmd.AddCommand(c.cmCDNCmd())
+	cmd.AddCommand(c.cmRDECmd())
 	return cmd
 }
 

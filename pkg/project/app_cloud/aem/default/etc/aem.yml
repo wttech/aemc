@@ -459,7 +459,7 @@ cm:
     status:
       ready: ["ready"]
       # Statuses after which an environment does not become ready by waiting, e.g. a failed update
-      failure: ["failed", "deploy_failed"]
+      failure: ["failed", "deploy_failed", "reset_failed"]
     # Reading environment logs ('environment log download|tail')
     log:
       # How often a followed log is read again
@@ -474,6 +474,20 @@ cm:
         pending: ["creating", "updating", "deleting"]
         failure: ["failed", "deleted_failed"]
         deleted: ["deleted"]
+
+  # Rapid Development Environments ('cm rde'), reached through the AEM Developer Console API on the environment's author host
+  rde:
+    # How often an update or the release is read when the RDE names no time, and how long a change is awaited
+    interval: 5s
+    timeout: 30m
+    # Longest wait between two reads an RDE may ask for ('Retry-After')
+    retry_after_max: 5s
+    # How long the log of an applied update may take to appear, e.g. for a dispatcher configuration
+    update_log_wait: 90s
+    # How often a followed log ('rde logs') is read
+    log_interval: 500ms
+    # How long a release still running right after a restart or reset is not taken as restarted
+    restart_settle: 1m
 
   pipeline:
     default: ${AEM_CM_PIPELINE_DEFAULT:-}

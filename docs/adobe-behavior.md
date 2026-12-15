@@ -92,6 +92,20 @@ An environment whose update failed ends `deploy_failed` and its changed variable
 - Handled in: the default of `cm.environment.status.failure` (`pkg/cfg/defaults.go`) ends every wait on the environment and its variables at once.
 - Tests: `TestCloudManagerFailedEnvironmentEndsWaits`
 
+### `cm-rde-reset-address`
+
+A Rapid Development Environment has no link to reset it; Adobe's RDE plugin resets it with `PUT <environment>/reset`.
+
+- Handled in: `ResetEnvironment` (`pkg/cm/api.go`) builds the address from the environment's `self` link.
+- Tests: `TestCloudManagerResetRDE`
+
+### `cm-rde-reset-lag`
+
+Right after a reset is accepted, the environment may still read `ready` for a moment.
+
+- Handled in: `AwaitEnvironmentChange` (`pkg/cm/environment.go`) takes `ready` only after another status was seen or `cm.rde.restart_settle` passed.
+- Tests: `TestCloudManagerResetRDE`
+
 ### `cm-log-query-lists`
 
 The templated link to an environment's logs takes one service and one name, while the API selects several only by repeated parameters (`service=author&service=publish`) and refuses a comma-separated or empty value.
@@ -158,6 +172,50 @@ The API is undocumented and its base path names an expiry date that has passed w
 
 - Handled in: `Tier.Phase` (`pkg/devconsole/client.go`); awaiting can stop at the tiers it needs.
 - Tests: `TestTierPhase`, `TestClientStatus`, `TestReleaseHibernating`
+
+## AEM Developer Console API of a Rapid Development Environment
+
+### `rde-update-retry-after`
+
+An update tells that it is still being applied only by `Retry-After` on its answer, also `Retry-After: 0`.
+
+- Handled in: `UpdateStep` (`pkg/devconsole/rde.go`) keeps any `Retry-After`; `awaitUpdate` (`pkg/rde/rde.go`) reads the update again until it is gone, waiting at most `cm.rde.retry_after_max`.
+- Tests: `TestRDEInstallAwaitsUpdate`, `TestRDEDeleteEveryMatch`
+
+### `rde-update-log-late`
+
+The log of an applied update may answer `404` for a while, e.g. for a dispatcher configuration or a frontend.
+
+- Handled in: `updateLog` (`pkg/rde/rde.go`) reads it again for up to `cm.rde.update_log_wait`, then names the command that reads it later.
+- Tests: `TestRDEInstallAwaitsUpdate`
+
+### `rde-restart-lag`
+
+Right after a restart or a reset through the RDE API, the release still reads `running`.
+
+- Handled in: `AwaitRestarted` (`pkg/rde/rde.go`) takes `running` only after another state was seen or `cm.rde.restart_settle` passed.
+- Tests: `TestRDERestartAwaitsNewRelease`
+
+### `rde-log-limit`
+
+A service holds only a few log configurations and refuses another one with `405 Method Not Allowed`; one left behind by an interrupted client stays.
+
+- Handled in: `createLog` (`pkg/rde/logs.go`) lists them and removes the oldest with `--replace`; `FollowLog` removes its own also when interrupted.
+- Tests: `TestRDEFollowLogReplacesOldest`
+
+### `rde-content-path-relative`
+
+A content file or content XML given a relative repository path (`content/acme/logo.png`), as Adobe's plugin tells it from `jcr_root`, is reported `completed` while nothing is put anywhere in the repository.
+
+- Handled in: `absolute` (`pkg/rde/artifact.go`) makes every repository path start at the root.
+- Tests: `TestPrepareContent`, `TestRDEInstallContentFile`
+
+### `rde-runtime-allowlist`
+
+The runtime endpoints (`/runtime/<service>/...`, among them the logs) answer `403` with the detail "IMS Client ID not allowlisted" until the credential's client ID is listed under `allowedClientIDs` in a configuration of kind `API`, deployed by the config pipeline or, on an RDE, installed as `env-config`; access to the instance alone is not enough, while the RDE endpoints (`/rde-updates`, `/rde-runtime`) answer without it.
+
+- Handled in: `APIError` (`pkg/devconsole/client.go`) shows the detail of the problem document and tells what to deploy.
+- Tests: `TestRDEFollowLogTellsAllowlist`
 
 ## AEM as a Cloud Service
 

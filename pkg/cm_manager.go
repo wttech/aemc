@@ -310,8 +310,16 @@ func (m *CloudManager) EnvironmentSettings() cm.EnvironmentSettings {
 
 // RunPipeline starts a pipeline, or attaches to its running execution, as the identity of the configured credentials.
 func (m *CloudManager) RunPipeline(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, opts cm.RunOptions) (cm.PipelineRun, error) {
-	runner := cm.Runner{Client: client, Identity: m.Identity(), Settings: m.ExecutionSettings()}
-	return runner.Run(ctx, pipeline, opts)
+	return m.runner(client).Run(ctx, pipeline, opts)
+}
+
+// BeforePublish makes the pipeline free before a commit it is to build is pushed, as opts.IfBusy says (see cm.Runner.BeforePublish).
+func (m *CloudManager) BeforePublish(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, opts cm.RunOptions) error {
+	return m.runner(client).BeforePublish(ctx, pipeline, opts)
+}
+
+func (m *CloudManager) runner(client *cm.Client) cm.Runner {
+	return cm.Runner{Client: client, Identity: m.Identity(), Settings: m.ExecutionSettings()}
 }
 
 // AwaitExecution polls an execution with the configured settings.

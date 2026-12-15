@@ -34,6 +34,9 @@ type PublishOptions struct {
 	Terminal bool
 	// Retries is how many times a push refused because the branch moved meanwhile (another job published) is repeated.
 	Retries int
+	// BeforePush is asked right before each push, so nothing is pushed when it refuses, e.g. while the pipeline is busy;
+	// it is not asked when the branch already holds the snapshot, as nothing is pushed then.
+	BeforePush func(ctx context.Context) error
 }
 
 // Publication is the outcome of publishing.
@@ -114,6 +117,11 @@ func Publish(ctx context.Context, git gitx.Git, url, branch string, opts Publish
 		publication.Previous, publication.Commit = tip, commit
 		if commit == tip {
 			return publication, nil
+		}
+		if opts.BeforePush != nil {
+			if err := opts.BeforePush(ctx); err != nil {
+				return nil, err
+			}
 		}
 		err = remote.Push(ctx, url, commit, branch, opts.SingleCommit, tip)
 		if errors.Is(err, gitx.ErrPushRejected) && attempt < opts.Retries {

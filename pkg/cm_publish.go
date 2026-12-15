@@ -80,6 +80,22 @@ func (m *CloudManager) PublishTarget(ctx context.Context, repositoryRef, branch 
 
 // Publish pushes a snapshot of dir to a branch of a repository Cloud Manager hosts, with the git credentials under 'cm.git'.
 func (m *CloudManager) Publish(ctx context.Context, repository cm.Repository, branch, dir string, singleCommit bool) (*cm.Publication, error) {
+	return m.publish(ctx, repository, branch, dir, singleCommit, nil)
+}
+
+// PublishForRun publishes dir to the branch the pipeline run builds. Right before pushing, the pipeline is made free as
+// opts.IfBusy says, so a busy pipeline gets nothing pushed that it would build later.
+func (m *CloudManager) PublishForRun(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, dir string, opts cm.RunOptions) (*cm.Publication, error) {
+	repository, branch, err := m.PublishTarget(ctx, "", opts.Ref)
+	if err != nil {
+		return nil, err
+	}
+	return m.publish(ctx, *repository, branch, dir, false, func(ctx context.Context) error {
+		return m.BeforePublish(ctx, client, pipeline, opts)
+	})
+}
+
+func (m *CloudManager) publish(ctx context.Context, repository cm.Repository, branch, dir string, singleCommit bool, beforePush func(context.Context) error) (*cm.Publication, error) {
 	cv := m.aem.config.Values()
 	askpass, err := os.Executable()
 	if err != nil {
@@ -92,6 +108,7 @@ func (m *CloudManager) Publish(ctx context.Context, repository cm.Repository, br
 		Askpass:      askpass,
 		Terminal:     cix.Terminal(os.Stdin),
 		Retries:      publishRetries,
+		BeforePush:   beforePush,
 	})
 	if publication != nil {
 		publication.Repository = repository.Name

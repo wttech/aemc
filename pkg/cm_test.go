@@ -394,6 +394,30 @@ func TestCloudManagerRunAttachOwn(t *testing.T) {
 	assert.Zero(t, other.fake.count("PUT "+cmExecutionPath))
 }
 
+func TestCloudManagerRunWaitsUntilFree(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{
+		// the running execution ends, another one started meanwhile ends too, then the pipeline is free
+		"GET " + cmExecutionPath:          append(executionReplies("building-colleague", "building-other"), idle()...),
+		"GET " + cmExecutionPath + "/500": executionReplies("building-colleague", "finished", "cancelled"),
+		"PUT " + cmExecutionPath:          started(),
+	})
+	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyWait})
+	require.NoError(t, err)
+	assert.True(t, run.Started, "started once the pipeline is free")
+	assert.Equal(t, 3, f.fake.count("GET "+cmExecutionPath+"/500"), "each running execution is awaited until it has ended")
+	assert.Equal(t, 1, f.fake.count("PUT "+cmExecutionPath))
+
+	busy := newCMFixture(t, map[string][]cmReply{
+		"GET " + cmExecutionPath:          executionReplies("building-colleague"),
+		"GET " + cmExecutionPath + "/500": executionReplies("building-colleague"),
+	})
+	_, err = busy.run(cm.RunOptions{IfBusy: cm.IfBusyWait, BusyTimeout: 50 * time.Millisecond})
+	assert.Equal(t, cm.ExitStatusTimeout, exitStatus(err))
+	assert.ErrorContains(t, err, "did not become free")
+	assert.Zero(t, busy.fake.count("PUT "+cmExecutionPath), "nothing is started while the pipeline stays busy")
+}
+
 func TestCloudManagerRunBusyOnStart(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{

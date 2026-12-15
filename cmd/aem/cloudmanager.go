@@ -207,7 +207,8 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 		Short: "Start the pipeline, optionally awaiting its execution",
 		Long: "Start the pipeline, optionally awaiting its execution.\n" +
 			"With '--ref' the build phases are pointed at that branch or tag first; the previous ref is in the output field 'previousRef'.\n" +
-			"With '--publish' a directory is published to the Cloud Manager git first and exactly that commit is built, also when the push itself started the pipeline.\n" +
+			"With '--publish' a directory is published to the Cloud Manager git first and exactly that commit is built, also when the push itself started the pipeline; " +
+			"a busy pipeline gets nothing pushed, unless '--if-busy wait' or 'cancel' frees it first.\n" +
 			"For CI jobs that may be repeated, '--if-busy attach-own' follows the execution an earlier attempt of the same credentials started.",
 		Run: func(cmd *cobra.Command, args []string) {
 			ref, _ := cmd.Flags().GetString("ref")
@@ -251,14 +252,16 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 				return
 			}
 			commit, _ := cmd.Flags().GetString("commit")
-			publication, ok := c.cmRunPublish(ctx, cmd, ref)
+			opts := cm.RunOptions{Ref: ref, Commit: commit, IfBusy: ifBusy, RefRestore: refRestore, BusyTimeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")}
+			publication, ok := c.cmRunPublish(ctx, cmd, client, *pipeline, opts)
 			if !ok {
 				return
 			}
 			if publication != nil {
 				commit = publication.Commit
+				opts.Commit = commit
 			}
-			run, err := manager.RunPipeline(ctx, client, *pipeline, cm.RunOptions{Ref: ref, Commit: commit, IfBusy: ifBusy, RefRestore: refRestore, CancelTimeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")})
+			run, err := manager.RunPipeline(ctx, client, *pipeline, opts)
 			if run.PreviousRef != "" {
 				c.SetOutput("previousRef", run.PreviousRef)
 			}
@@ -312,7 +315,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 	cmd.Flags().String("ref-restore", "", "Point the pipeline back at a ref once the execution is over (needs '--ref' and '--await' until finished); alone, at the ref this run changed, with '=<ref>' at that ref, also when a retried job did not change it")
 	cmd.Flags().Lookup("ref-restore").NoOptDefVal = cm.RefRestorePrevious
 	cmd.Flags().Bool("await", false, "Wait for the execution (see '--until')")
-	cmd.Flags().String("if-busy", cm.IfBusyFail, fmt.Sprintf("What to do when the pipeline already runs: %s ('cancel' stops it, whoever started it)", strings.Join(cm.IfBusyValues(), ", ")))
+	cmd.Flags().String("if-busy", cm.IfBusyFail, fmt.Sprintf("What to do when the pipeline already runs: %s ('wait' starts once it has ended, within '--timeout'; 'cancel' stops it, whoever started it)", strings.Join(cm.IfBusyValues(), ", ")))
 	c.executionAwaitFlags(cmd)
 	return cmd
 }
@@ -956,19 +959,13 @@ func interruptible() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// cmRunPublish publishes the directory of 'pipeline run --publish' to the branch the run builds; nil without the flag.
-func (c *CLI) cmRunPublish(ctx context.Context, cmd *cobra.Command, ref string) (*cm.Publication, bool) {
+// cmRunPublish publishes the directory of 'pipeline run --publish' to the branch the run builds, once the pipeline is free; nil without the flag.
+func (c *CLI) cmRunPublish(ctx context.Context, cmd *cobra.Command, client *cm.Client, pipeline cm.Pipeline, opts cm.RunOptions) (*cm.Publication, bool) {
 	if !cmd.Flags().Changed("publish") {
 		return nil, true
 	}
 	dir, _ := cmd.Flags().GetString("publish")
-	manager := c.aem.CloudManager()
-	repository, branch, err := manager.PublishTarget(ctx, "", ref)
-	if err != nil {
-		c.Error(err)
-		return nil, false
-	}
-	publication, err := manager.Publish(ctx, *repository, branch, dir, false)
+	publication, err := c.aem.CloudManager().PublishForRun(ctx, client, pipeline, dir, opts)
 	if err != nil {
 		c.Error(err)
 		return nil, false

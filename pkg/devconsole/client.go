@@ -10,8 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
+
+	"github.com/wttech/aemc/pkg/common/httpx"
 )
 
 // Client calls the AEM Developer Console API of one environment.
@@ -20,6 +24,18 @@ type Client struct {
 	BaseURL string
 	// HTTP authorizes requests with an Adobe IMS access token.
 	HTTP *http.Client
+	// States judge the states the API reports.
+	States States
+}
+
+// States are the configured state sets of a release and its tiers, so a state Adobe adds is judged by configuration, not by code.
+type States struct {
+	ReleaseRunning    []string
+	ReleaseHibernated []string
+	TierRunning       []string
+	TierStarting      []string
+	TierStopped       []string
+	TierUpdating      []string // running, but not on every replica
 }
 
 // Release is the state of an environment's AEM release, as the AEM Developer Console shows it.
@@ -30,14 +46,8 @@ type Release struct {
 	Available  int             `json:"available"`
 	LastUpdate string          `json:"lastUpdate"`
 	Tiers      map[string]Tier `json:"tiers"`
+	states     States
 }
-
-// Release states reported by the API.
-const (
-	ReleaseRunning    = "running"
-	ReleaseHibernated = "hibernated"
-	ReleaseStarting   = "starting"
-)
 
 // Tier is one tier of a release: author, publish or preview.
 type Tier struct {
@@ -45,28 +55,32 @@ type Tier struct {
 	Desired   int    `json:"desired"`
 	Available int    `json:"available"`
 	State     string `json:"state"`
+	states    States
 }
 
-// Tier states as the AEM Developer Console derives them.
+// Phases of a tier as AEM Compose derives them from its state, the same way the AEM Developer Console does.
 const (
 	TierRunning    = "running"
 	TierHibernated = "hibernated"
 	TierStarting   = "starting"
 	TierDegraded   = "degraded"
+	TierUnknown    = "unknown" // a state no configured set names; never taken as running
 )
 
 // Phase derives the tier state the same way the AEM Developer Console does; the release turns running only after
 // every tier runs (Adobe behavior devconsole-release-state).
 func (t Tier) Phase() string {
 	switch {
-	case !t.Enabled || t.State == "stopped":
+	case !t.Enabled || slices.Contains(t.states.TierStopped, t.State):
 		return TierHibernated
-	case t.State == "starting":
+	case slices.Contains(t.states.TierStarting, t.State):
 		return TierStarting
-	case t.State == "updating" || t.Available == 0:
+	case slices.Contains(t.states.TierUpdating, t.State) || t.Available == 0:
 		return TierDegraded
-	default:
+	case slices.Contains(t.states.TierRunning, t.State):
 		return TierRunning
+	default:
+		return TierUnknown
 	}
 }
 
@@ -75,21 +89,37 @@ func (t Tier) Running() bool {
 	return t.Phase() == TierRunning
 }
 
+// Running tells whether the whole release runs, every tier included.
+func (r Release) Running() bool {
+	return slices.Contains(r.states.ReleaseRunning, r.State)
+}
+
 // Hibernated tells whether the whole environment sleeps.
 func (r Release) Hibernated() bool {
-	return r.State == ReleaseHibernated
+	return slices.Contains(r.states.ReleaseHibernated, r.State)
 }
 
 // Hibernating tells whether the environment is on its way to sleep: the release still reads running while the author has stopped.
 func (r Release) Hibernating() bool {
 	author, ok := r.Tiers["author"]
-	return r.State == ReleaseRunning && ok && author.Phase() == TierHibernated
+	return r.Running() && ok && author.Phase() == TierHibernated
 }
 
 // TierRunning tells whether the named tier serves requests; an unknown tier is not running.
 func (r Release) TierRunning(name string) bool {
 	tier, ok := r.Tiers[name]
 	return ok && tier.Running()
+}
+
+// UnknownTierStates names the tiers whose state no configured set names, e.g. 'author: idle'.
+func (r Release) UnknownTierStates() []string {
+	var unknown []string
+	for _, name := range slices.Sorted(maps.Keys(r.Tiers)) {
+		if tier := r.Tiers[name]; tier.Enabled && tier.Phase() == TierUnknown {
+			unknown = append(unknown, name+": "+tier.State)
+		}
+	}
+	return unknown
 }
 
 // Status reads the release state.
@@ -100,7 +130,13 @@ func (c *Client) Status(ctx context.Context) (*Release, error) {
 	if err := c.call(ctx, http.MethodGet, "/releases/status", &response); err != nil {
 		return nil, err
 	}
-	return &response.Status, nil
+	release := response.Status
+	release.states = c.States
+	for name, tier := range release.Tiers {
+		tier.states = c.States
+		release.Tiers[name] = tier
+	}
+	return &release, nil
 }
 
 // Hibernate starts putting the environment to sleep; it returns before the environment sleeps.
@@ -149,7 +185,7 @@ type reply struct {
 
 func (r reply) decode(result any) error {
 	if err := json.Unmarshal(r.body, result); err != nil {
-		return fmt.Errorf("AEM Developer Console API answered '%s' with an unexpected body; Adobe may have changed it: %w", r.path, err)
+		return fmt.Errorf("AEM Developer Console API answered '%s' with an unexpected body; Adobe may have changed or moved the API (%s): %w", r.path, movedHint, err)
 	}
 	return nil
 }
@@ -174,10 +210,22 @@ func (e *APIError) Error() string {
 		return message + "; list the credential's client ID under 'allowedClientIDs' in a configuration of kind 'API' and deploy it with the config pipeline, on an RDE with 'aem cloudmanager rde install <directory>'"
 	case e.StatusCode == http.StatusForbidden:
 		return message + "; the credentials have no access to the environment's AEM Developer Console"
+	case e.StatusCode == http.StatusNotFound && slices.Contains(fixedPaths, e.Path):
+		// the path names no resource that may be missing, so the API itself is not where it was (Adobe behavior devconsole-path)
+		return message + "; Adobe may have moved the API (" + movedHint + ")"
 	default:
 		return message + "; check the environment in the AEM Developer Console"
 	}
 }
+
+// fixedPaths are the paths of the API that name no resource of their own, so a 404 there tells the API is gone.
+var fixedPaths = []string{
+	"/releases/status", "/releases/hibernate", "/releases/dehibernate",
+	"/rde-updates", "/rde-updates/artifacts", "/rde-runtime/restart", "/rde-runtime/reset",
+}
+
+// movedHint says where the API's address is set.
+const movedHint = "its base path is 'instance.cloud.devconsole.path'; see Adobe's 'aio aem rde' plugin for the current one"
 
 // detail is the reason the answer gives: the 'detail' of a problem document (RFC 9457), else the whole body.
 func (e *APIError) detail() string {
@@ -194,6 +242,13 @@ func (e *APIError) detail() string {
 func HasStatus(err error, code int) bool {
 	var apiErr *APIError
 	return errors.As(err, &apiErr) && apiErr.StatusCode == code
+}
+
+// guarded is the client following redirects only within the API's origin: its transport adds the credentials to every request.
+func (c *Client) guarded() *http.Client {
+	client := *c.HTTP
+	client.CheckRedirect = httpx.RedirectWithin(c.BaseURL)
+	return &client
 }
 
 // exchange sends body, when not nil, as JSON and reads the whole answer; a status other than 2xx is an *APIError.
@@ -214,7 +269,7 @@ func (c *Client) exchange(ctx context.Context, method, path string, body any) (*
 	if reader != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	response, err := c.HTTP.Do(request)
+	response, err := c.guarded().Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("cannot call AEM Developer Console API '%s': %w", path, err)
 	}

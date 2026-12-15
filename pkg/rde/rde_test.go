@@ -106,12 +106,19 @@ func (f *fakeRDE) bodiesOf(route string) []string {
 
 func (f *fakeRDE) rde() RDE {
 	return RDE{
-		Name:   "acme-rde",
-		Client: &devconsole.Client{BaseURL: f.server.URL + apiPath, HTTP: f.server.Client()},
+		Name: "acme-rde",
+		Client: &devconsole.Client{BaseURL: f.server.URL + apiPath, HTTP: f.server.Client(), States: devconsole.States{
+			ReleaseRunning: []string{"running"}, ReleaseHibernated: []string{"hibernated"},
+			TierRunning: []string{"running"}, TierStarting: []string{"starting"}, TierStopped: []string{"stopped"}, TierUpdating: []string{"updating"},
+		}},
 		Upload: f.server.Client(),
 		Settings: Settings{
 			Interval: time.Millisecond, RetryAfterMax: time.Millisecond, LogWait: time.Second, LogInterval: time.Millisecond,
 			RestartSettle: time.Second, RequestTimeout: time.Second,
+			Statuses: devconsole.UpdateStatuses{
+				Pending: []string{"waiting", "processing"}, Success: []string{"completed"}, Staged: []string{"staged"}, Failure: []string{"failed"},
+			},
+			BusyReasons: []string{"Deployment in progress", "Concurrent modification"},
 		},
 	}
 }
@@ -160,7 +167,7 @@ func TestRDEInstallAwaitsUpdate(t *testing.T) {
 
 	result, err := fake.rde().Install(context.Background(), *source, InstallOptions{Service: "author", Timeout: time.Minute})
 	require.NoError(t, err)
-	assert.Equal(t, devconsole.UpdateCompleted, result.Status)
+	assert.Equal(t, "completed", result.Status)
 	assert.Equal(t, []string{"Installing com.acme.Service", "Installed"}, result.Logs)
 	assert.Equal(t, "install osgi-config com.acme.Service.cfg.json on author, publish", result.Label())
 	assert.Equal(t, `{"enabled":true}`, string(fake.uploaded))
@@ -206,10 +213,28 @@ func TestRDEInstallFailed(t *testing.T) {
 	assert.ErrorContains(t, err, "cannot be resolved")
 }
 
+func TestRDEInstallUnknownStatus(t *testing.T) {
+	t.Parallel()
+	fake := newFakeRDE(t, map[string][]reply{
+		"POST /rde-updates":       {{status: http.StatusCreated, body: updateCreated, location: "{server}/share/7/a.jar?sig=secret"}},
+		"PUT /rde-updates/7":      {{body: update("rejected")}},
+		"GET /rde-updates/7/logs": {{body: "Bundle refused\n"}},
+	})
+	file := filepath.Join(t.TempDir(), "a.jar")
+	require.NoError(t, os.WriteFile(file, []byte("jar"), 0o644))
+	source, err := Prepare(file, "", "", nil)
+	require.NoError(t, err)
+
+	_, err = fake.rde().Install(context.Background(), *source, InstallOptions{Timeout: time.Minute})
+	assert.ErrorContains(t, err, "unknown status 'rejected'", "a status Adobe adds never passes as success")
+	assert.ErrorContains(t, err, "cm.rde.update.status")
+}
+
 func TestRDEInstallBusy(t *testing.T) {
 	t.Parallel()
 	fake := newFakeRDE(t, map[string][]reply{
-		"POST /rde-updates": {{status: http.StatusConflict, body: "Deployment in progress"}},
+		// the reason may come as a problem document too
+		"POST /rde-updates": {{status: http.StatusConflict, body: `{"title":"Conflict","detail":"Deployment in progress"}`}},
 	})
 	file := filepath.Join(t.TempDir(), "a.jar")
 	require.NoError(t, os.WriteFile(file, []byte("jar"), 0o644))

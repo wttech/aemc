@@ -163,8 +163,8 @@ When the server refuses a password, git erases it from the credential helper tha
 
 The API is undocumented and its base path names an expiry date that has passed while the path still works.
 
-- Handled in: the default of `instance.cloud.devconsole.path` (`pkg/cfg/defaults.go`), so a changed path needs no release.
-- Tests: `TestCloudAuthorHibernationPage`
+- Handled in: the default of `instance.cloud.devconsole.path` (`pkg/cfg/defaults.go`), so a changed path needs no release; a 404 of a path naming no resource, or a page instead of JSON, names that option (`APIError`, `pkg/devconsole/client.go`).
+- Tests: `TestCloudAuthorHibernationPage`, `TestClientTellsAMovedAPI`
 
 ### `devconsole-release-state`
 

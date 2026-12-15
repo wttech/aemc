@@ -23,9 +23,7 @@ func TestSectionEnvVars(t *testing.T) {
 
 // Tracked config files and docs never suggest a variable that would hide a section of keys.
 func TestTemplatesUseNoSectionEnvVar(t *testing.T) {
-	c := new(Config)
-	c.setDefaults()
-	keys := append(c.viper.AllKeys(), readInstanceTemplate(t).AllKeys()...)
+	keys := append(defaultValues().AllKeys(), readTemplate(t, instanceTemplateFile, true).AllKeys()...)
 	sections := map[string]string{}
 	for _, v := range SectionEnvVars(keys) {
 		sections[v.Name] = v.Section

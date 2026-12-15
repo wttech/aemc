@@ -115,7 +115,10 @@ func (t *instanceTransport) recognizeHibernation(request *http.Request, response
 	}
 	sleeping, err := environment.sleeping()
 	if err != nil {
-		log.Debugf("%s > response looks like the hibernation page, but the release state cannot confirm it: %s", t.instance.IDColor(), err)
+		// e.g. a moved AEM Developer Console API, which would otherwise silently disable recognizing hibernation
+		t.instance.HTTP().releaseUnreadable.Do(func() {
+			log.Warnf("%s > response looks like the hibernation page, but the release state cannot confirm it: %s", t.instance.IDColor(), err)
+		})
 		return response, nil
 	}
 	if sleeping == nil {

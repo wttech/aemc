@@ -14,6 +14,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 	"github.com/samber/lo"
+	log "github.com/sirupsen/logrus"
 	"github.com/wttech/aemc/pkg/common/httpx"
 	"github.com/wttech/aemc/pkg/common/pathx"
 	"github.com/wttech/aemc/pkg/devconsole"
@@ -45,11 +46,12 @@ const (
 )
 
 // Prepare makes an artifact at location ready to upload: a local file, a directory (zipped, for a dispatcher configuration, a
-// frontend or an environment configuration) or an http(s) address (downloaded). The type is guessed from the content when kind is empty, as Adobe's plugin does.
+// frontend or an environment configuration) or an http(s) address (downloaded). The type is guessed from the content when kind is empty, as Adobe's plugin does;
+// a type AEM Compose does not know is sent as given for a single file, so a type Adobe adds needs no new release.
 // path is the repository path of a content file or content XML; when empty, it is told from where the file lies under 'jcr_root'.
 func Prepare(location, kind, path string, client *http.Client) (*Source, error) {
 	if kind != "" && !lo.Contains(devconsole.ArtifactTypes(), kind) {
-		return nil, fmt.Errorf("artifact type '%s' is not supported; use one of: %s", kind, strings.Join(devconsole.ArtifactTypes(), ", "))
+		log.Warnf("artifact type '%s' is not one AEM Compose knows (%s); it is sent as given, and the RDE judges it", kind, strings.Join(devconsole.ArtifactTypes(), ", "))
 	}
 	source := &Source{}
 	local := strings.TrimPrefix(location, "file://")

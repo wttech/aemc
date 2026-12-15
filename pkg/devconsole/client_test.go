@@ -10,19 +10,31 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// states are the defaults of 'instance.cloud.release.*'.
+var states = States{
+	ReleaseRunning: []string{"running"}, ReleaseHibernated: []string{"hibernated"},
+	TierRunning: []string{"running"}, TierStarting: []string{"starting"}, TierStopped: []string{"stopped"}, TierUpdating: []string{"updating"},
+}
+
+func tier(enabled bool, desired, available int, state string) Tier {
+	return Tier{Enabled: enabled, Desired: desired, Available: available, State: state, states: states}
+}
+
 func TestTierPhase(t *testing.T) {
 	t.Parallel()
 	tests := map[string]Tier{
-		TierHibernated: {Enabled: false, Available: 1, State: "running"},
-		TierStarting:   {Enabled: true, State: "starting"},
-		TierDegraded:   {Enabled: true, Available: 0, State: "running"},
-		TierRunning:    {Enabled: true, Desired: 1, Available: 1, State: "running"},
+		TierHibernated: tier(false, 0, 1, "running"),
+		TierStarting:   tier(true, 0, 0, "starting"),
+		TierDegraded:   tier(true, 0, 0, "running"),
+		TierRunning:    tier(true, 1, 1, "running"),
+		TierUnknown:    tier(true, 1, 1, "idle"),
 	}
 	for expected, tier := range tests {
 		assert.Equal(t, expected, tier.Phase(), "%+v", tier)
 	}
-	assert.Equal(t, TierHibernated, Tier{Enabled: true, State: "stopped"}.Phase())
-	assert.Equal(t, TierDegraded, Tier{Enabled: true, Available: 1, State: "updating"}.Phase())
+	assert.Equal(t, TierHibernated, tier(true, 0, 0, "stopped").Phase())
+	assert.Equal(t, TierDegraded, tier(true, 0, 1, "updating").Phase())
+	assert.False(t, tier(true, 1, 1, "idle").Running(), "a state Adobe adds is never taken as running")
 }
 
 // The payloads are those recorded from the AEM Developer Console API (see the project's notes).
@@ -46,11 +58,13 @@ func fakeAPI(t *testing.T) *httptest.Server {
 
 func TestClientStatus(t *testing.T) {
 	t.Parallel()
-	client := &Client{BaseURL: fakeAPI(t).URL + "/api", HTTP: http.DefaultClient}
+	client := &Client{BaseURL: fakeAPI(t).URL + "/api", HTTP: http.DefaultClient, States: states}
 
 	release, err := client.Status(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, ReleaseStarting, release.State)
+	assert.Equal(t, "starting", release.State)
+	assert.False(t, release.Running())
+	assert.Empty(t, release.UnknownTierStates())
 	assert.False(t, release.Hibernated())
 	assert.True(t, release.TierRunning("author"))
 	assert.False(t, release.TierRunning("publish"))
@@ -60,12 +74,16 @@ func TestClientStatus(t *testing.T) {
 
 func TestReleaseHibernating(t *testing.T) {
 	t.Parallel()
-	stopped := Tier{Enabled: true, State: "stopped"}
-	running := Tier{Enabled: true, Desired: 1, Available: 1, State: "running"}
+	stopped := tier(true, 0, 0, "stopped")
+	running := tier(true, 1, 1, "running")
+	release := func(state string, tiers map[string]Tier) Release {
+		return Release{State: state, Tiers: tiers, states: states}
+	}
 
-	assert.True(t, Release{State: ReleaseRunning, Tiers: map[string]Tier{"author": stopped, "publish": running}}.Hibernating())
-	assert.False(t, Release{State: ReleaseRunning, Tiers: map[string]Tier{"author": running, "publish": stopped}}.Hibernating())
-	assert.False(t, Release{State: ReleaseHibernated, Tiers: map[string]Tier{"author": stopped}}.Hibernating())
+	assert.True(t, release("running", map[string]Tier{"author": stopped, "publish": running}).Hibernating())
+	assert.False(t, release("running", map[string]Tier{"author": running, "publish": stopped}).Hibernating())
+	assert.False(t, release("hibernated", map[string]Tier{"author": stopped}).Hibernating())
+	assert.Equal(t, []string{"publish: idle"}, release("running", map[string]Tier{"author": running, "publish": tier(true, 1, 1, "idle")}).UnknownTierStates())
 }
 
 func TestClientActions(t *testing.T) {
@@ -79,4 +97,51 @@ func TestClientActions(t *testing.T) {
 	_, err := denied.Status(context.Background())
 	assert.ErrorContains(t, err, "403 Forbidden")
 	assert.ErrorContains(t, err, "AEM Developer Console")
+}
+
+func TestClientSendsCredentialsOnlyToAPI(t *testing.T) {
+	t.Parallel()
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Empty(t, r.Header.Get("Authorization"), "the credentials must not follow a redirect to another host")
+		_, _ = w.Write([]byte(`{"status":{"releaseState":"running"}}`))
+	}))
+	t.Cleanup(elsewhere.Close)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+r.URL.Path, http.StatusFound)
+	}))
+	t.Cleanup(api.Close)
+	client := &Client{BaseURL: api.URL + "/api", HTTP: &http.Client{Transport: bearer{}}}
+
+	_, err := client.Status(context.Background())
+	assert.ErrorContains(t, err, "refusing to send the credentials there")
+}
+
+// bearer adds credentials to every request, as the transports of AEM Compose do.
+type bearer struct{}
+
+func (bearer) RoundTrip(request *http.Request) (*http.Response, error) {
+	request = request.Clone(request.Context())
+	request.Header.Set("Authorization", "Bearer secret")
+	return http.DefaultTransport.RoundTrip(request)
+}
+
+func TestClientTellsAMovedAPI(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/html/releases/status":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte("<html>Sign in</html>"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	_, err := (&Client{BaseURL: server.URL + "/gone", HTTP: http.DefaultClient}).Status(context.Background())
+	assert.ErrorContains(t, err, "instance.cloud.devconsole.path", "a 404 of a fixed path tells the API is gone")
+	_, err = (&Client{BaseURL: server.URL + "/html", HTTP: http.DefaultClient}).Status(context.Background())
+	assert.ErrorContains(t, err, "instance.cloud.devconsole.path", "so does a page instead of JSON")
+	_, err = (&Client{BaseURL: server.URL + "/gone", HTTP: http.DefaultClient}).Update(context.Background(), "7")
+	assert.NotContains(t, err.Error(), "instance.cloud.devconsole.path", "a missing update is no moved API")
 }

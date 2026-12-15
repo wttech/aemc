@@ -139,12 +139,14 @@ func TestCloudManagerBeforePublish(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	idleFixture := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: idle()})
-	require.NoError(t, idleFixture.manager.BeforePublish(ctx, idleFixture.client, *idleFixture.pipeline, cm.RunOptions{IfBusy: cm.IfBusyFail}))
+	awaited, err := idleFixture.manager.BeforePublish(ctx, idleFixture.client, *idleFixture.pipeline, cm.RunOptions{IfBusy: cm.IfBusyFail})
+	require.NoError(t, err)
+	assert.False(t, awaited)
 
 	for _, busy := range []string{"building", "building-other"} {
 		for _, ifBusy := range []string{cm.IfBusyFail, cm.IfBusyAttach, cm.IfBusyAttachOwn} {
 			f := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: executionReplies(busy)})
-			err := f.manager.BeforePublish(ctx, f.client, *f.pipeline, cm.RunOptions{IfBusy: ifBusy})
+			_, err := f.manager.BeforePublish(ctx, f.client, *f.pipeline, cm.RunOptions{IfBusy: ifBusy})
 			assert.Equal(t, cm.ExitStatusBusy, exitStatus(err), "a running execution cannot build what is not pushed yet (%s, '--if-busy %s')", busy, ifBusy)
 			assert.ErrorContains(t, err, "nothing was pushed")
 			assert.ErrorContains(t, err, "'--if-busy cancel'")
@@ -155,7 +157,9 @@ func TestCloudManagerBeforePublish(t *testing.T) {
 		"GET " + cmExecutionPath:          append(executionReplies("building-other"), idle()...),
 		"GET " + cmExecutionPath + "/500": executionReplies("building-other", "finished"),
 	})
-	require.NoError(t, wait.manager.BeforePublish(ctx, wait.client, *wait.pipeline, cm.RunOptions{IfBusy: cm.IfBusyWait}))
+	awaited, err = wait.manager.BeforePublish(ctx, wait.client, *wait.pipeline, cm.RunOptions{IfBusy: cm.IfBusyWait})
+	require.NoError(t, err)
+	assert.True(t, awaited)
 	assert.Equal(t, 2, wait.fake.count("GET "+cmExecutionPath+"/500"), "the push waits until the running execution has ended")
 
 	for _, busy := range []string{"building", "building-other"} {
@@ -165,7 +169,9 @@ func TestCloudManagerBeforePublish(t *testing.T) {
 			cancel:                            {{status: http.StatusAccepted}},
 			"GET " + cmExecutionPath + "/500": executionReplies(busy, "cancelled"),
 		})
-		require.NoError(t, f.manager.BeforePublish(ctx, f.client, *f.pipeline, cm.RunOptions{IfBusy: cm.IfBusyCancel}))
+		awaited, err := f.manager.BeforePublish(ctx, f.client, *f.pipeline, cm.RunOptions{IfBusy: cm.IfBusyCancel})
+		require.NoError(t, err)
+		assert.True(t, awaited)
 		assert.Equal(t, 1, f.fake.count(cancel), "the running execution builds an older snapshot, so it is cancelled before pushing (%s)", busy)
 		assert.Equal(t, 2, f.fake.count("GET "+cmExecutionPath+"/500"), "the push waits until the cancelled execution has ended")
 	}

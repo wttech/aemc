@@ -46,3 +46,11 @@ func TestRedactSecretValues(t *testing.T) {
 	assert.Equal(t, `{"phases":[]}`, RedactSecretValues(`{"phases":[]}`))
 	assert.Equal(t, "secretString in text", RedactSecretValues("secretString in text"))
 }
+
+func TestVariableText(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "variable 'API_HOST', service publish, value 'api.example.com', status ready",
+		Variable{Name: "API_HOST", Value: "api.example.com", Service: "publish", Status: "ready"}.MarshalText())
+	assert.Equal(t, "variable 'API_TOKEN', secret, status ready",
+		Variable{Name: "API_TOKEN", Type: VariableSecret, Status: "ready"}.MarshalText(), "a secret has no value to show")
+}

@@ -196,7 +196,7 @@ func (c *CLI) variablesToSave(cmd *cobra.Command) ([]cm.Variable, error) {
 		}
 	} else {
 		var err error
-		if value, err = readValue(name); err != nil {
+		if value, err = readSecret(fmt.Sprintf("value of variable '%s'", name)); err != nil {
 			return nil, err
 		}
 	}
@@ -224,20 +224,20 @@ func (c *CLI) inputVariables() ([]cm.Variable, error) {
 	return lo.Map(inputs, func(v variableInput, _ int) cm.Variable { return v.variable() }), nil
 }
 
-// readValue reads a value without echo in a terminal, or from standard input otherwise, without its last line break.
-func readValue(name string) (string, error) {
+// readSecret reads a secret without echo in a terminal, or from standard input otherwise, without its last line break.
+func readSecret(what string) (string, error) {
 	if cix.Terminal(os.Stdin) {
-		fmt.Fprintf(os.Stderr, "Value of variable '%s': ", name)
+		fmt.Fprintf(os.Stderr, "%s: ", strings.ToUpper(what[:1])+what[1:])
 		value, err := term.ReadPassword(int(os.Stdin.Fd()))
 		fmt.Fprintln(os.Stderr)
 		if err != nil {
-			return "", fmt.Errorf("cannot read the value of variable '%s': %w", name, err)
+			return "", fmt.Errorf("cannot read the %s: %w", what, err)
 		}
 		return string(value), nil
 	}
 	value, err := io.ReadAll(os.Stdin)
 	if err != nil {
-		return "", fmt.Errorf("cannot read the value of variable '%s' from standard input: %w", name, err)
+		return "", fmt.Errorf("cannot read the %s from standard input: %w", what, err)
 	}
 	return strings.TrimSuffix(strings.TrimSuffix(string(value), "\n"), "\r"), nil
 }

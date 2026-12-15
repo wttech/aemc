@@ -92,6 +92,48 @@ An environment whose update failed ends `deploy_failed` and its changed variable
 - Handled in: the default of `cm.environment.status.failure` (`pkg/cfg/defaults.go`) ends every wait on the environment and its variables at once.
 - Tests: `TestCloudManagerFailedEnvironmentEndsWaits`
 
+### `cm-log-query-lists`
+
+The templated link to an environment's logs takes one service and one name, while the API selects several only by repeated parameters (`service=author&service=publish`) and refuses a comma-separated or empty value.
+
+- Handled in: `logQuery` (`pkg/cm/env_log.go`) puts the selected services and names into the expanded link as repeated parameters, and leaves them out to select all.
+- Tests: `TestCloudManagerLogList`
+
+### `cm-log-download-unlisted`
+
+The download link of a day without a log still redirects, to an unsigned storage address that refuses the request.
+
+- Handled in: `EnvironmentLogs.Download` (`pkg/cm/env_logs.go`) downloads only days the listing names and tells which days have a log.
+- Tests: `TestCloudManagerLogDownloadUnlistedDate`
+
+### `cm-log-gzip-lag`
+
+The compressed copy of a log, which the download link leads to, lags the log being written by about half an hour.
+
+- Handled in: `EnvironmentLogs.download` (`pkg/cm/env_logs.go`) reads the newest day from its live file instead.
+- Tests: `TestCloudManagerLogDownloadNewestReadsLiveFile`
+
+### `cm-log-live-newest`
+
+Only the newest day of a log has a link to its live file, a storage address whose signature expires after a day; each day (UTC) is a new file.
+
+- Handled in: `LogReader.FollowLive` (`pkg/cm/env_log_reader.go`) renews a refused address and, once the followed day is over, looks up the next day's file, reads the rest of the past day and follows the new one from its start.
+- Tests: `TestLogReaderFollowLiveRenews`, `TestLogReaderFollowLiveRollover`
+
+### `cm-log-day-without-file`
+
+A day on which nothing was logged has no log at all, e.g. while the environment is hibernated, so the newest log may be of a past day.
+
+- Handled in: `EnvironmentLogs.warnPastDay` (`pkg/cm/env_logs.go`) tells it with the environment status, and following still begins with the newest day.
+- Tests: `TestCloudManagerLogTailOfPastDay`
+
+### `cm-log-suffix-range`
+
+The storage of logs ignores a suffix range (`Range: bytes=-N`) and sends the whole log, which may be tens of megabytes.
+
+- Handled in: `LogReader.TailLive` (`pkg/cm/env_log_reader.go`) reads the length first and the end of the log by an absolute range.
+- Tests: `TestLogReaderTailLive`
+
 ## Cloud Manager git
 
 ### `cm-git-refused-credential`

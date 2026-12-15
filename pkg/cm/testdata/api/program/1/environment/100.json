@@ -14,6 +14,84 @@
     },
     "http://ns.adobe.com/adobecloud/rel/variables": {
       "href": "/api/program/1/environment/100/variables"
+    },
+    "http://ns.adobe.com/adobecloud/rel/logs": {
+      "href": "/api/program/1/environment/100/logs?service={service}&name={name}&days={days}",
+      "templated": true
     }
-  }
+  },
+  "availableLogOptions": [
+    {
+      "service": "author",
+      "name": "aemaccess"
+    },
+    {
+      "service": "author",
+      "name": "aemerror"
+    },
+    {
+      "service": "author",
+      "name": "aemrequest"
+    },
+    {
+      "service": "author",
+      "name": "cdn"
+    },
+    {
+      "service": "publish",
+      "name": "aemaccess"
+    },
+    {
+      "service": "publish",
+      "name": "aemerror"
+    },
+    {
+      "service": "publish",
+      "name": "aemrequest"
+    },
+    {
+      "service": "publish",
+      "name": "cdn"
+    },
+    {
+      "service": "preview_publish",
+      "name": "aemaccess"
+    },
+    {
+      "service": "preview_publish",
+      "name": "aemerror"
+    },
+    {
+      "service": "preview_publish",
+      "name": "aemrequest"
+    },
+    {
+      "service": "preview_publish",
+      "name": "cdn"
+    },
+    {
+      "service": "dispatcher",
+      "name": "httpdaccess"
+    },
+    {
+      "service": "dispatcher",
+      "name": "httpderror"
+    },
+    {
+      "service": "dispatcher",
+      "name": "aemdispatcher"
+    },
+    {
+      "service": "preview_dispatcher",
+      "name": "httpdaccess"
+    },
+    {
+      "service": "preview_dispatcher",
+      "name": "httpderror"
+    },
+    {
+      "service": "preview_dispatcher",
+      "name": "aemdispatcher"
+    }
+  ]
 }

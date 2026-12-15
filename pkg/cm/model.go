@@ -49,7 +49,9 @@ type Environment struct {
 	Type      string `json:"type" yaml:"type"`
 	Status    string `json:"status" yaml:"status"`
 	Region    string `json:"region,omitempty" yaml:"region,omitempty"`
-	Links     Links  `json:"_links" yaml:"-"`
+	// LogOptions are the logs Cloud Manager keeps of the environment.
+	LogOptions []LogOption `json:"availableLogOptions,omitempty" yaml:"log_options,omitempty"`
+	Links      Links       `json:"_links" yaml:"-"`
 }
 
 type environmentList struct {

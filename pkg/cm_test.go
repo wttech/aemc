@@ -418,6 +418,21 @@ func TestCloudManagerRunWaitsUntilFree(t *testing.T) {
 	assert.Zero(t, busy.fake.count("PUT "+cmExecutionPath), "nothing is started while the pipeline stays busy")
 }
 
+func TestCloudManagerRunWaitReadsRefAgain(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{
+		"GET " + cmExecutionPath:          append(executionReplies("building-colleague"), idle()...),
+		"GET " + cmExecutionPath + "/500": executionReplies("finished"),
+		"PUT " + cmExecutionPath:          started(),
+	})
+	// while the pipeline was awaited, its ref became 'release/1.2' (fixture of the pipeline itself)
+	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyWait, Ref: "release/1.2"})
+	require.NoError(t, err)
+	assert.True(t, run.Started)
+	assert.Empty(t, run.PreviousRef, "the ref as it is after waiting, not as it was before")
+	assert.Zero(t, f.fake.count("PATCH "+cmPipelinePath))
+}
+
 func TestCloudManagerRunBusyOnStart(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{

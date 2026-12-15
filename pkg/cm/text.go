@@ -73,3 +73,19 @@ func (p Publication) MarshalText() string {
 	}
 	return text
 }
+
+func (v Variable) MarshalText() string {
+	text := fmt.Sprintf("variable '%s'", v.Name)
+	if v.Service != "" {
+		text += ", service " + v.Service
+	}
+	if v.Secret() {
+		text += ", secret"
+	} else {
+		text += fmt.Sprintf(", value '%s'", v.Value)
+	}
+	if v.Status != "" {
+		text += ", status " + v.Status
+	}
+	return text
+}

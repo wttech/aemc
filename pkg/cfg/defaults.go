@@ -94,6 +94,8 @@ func (c *Config) setDefaults() {
 	// a release reads running for a moment after a restart (Adobe behavior rde-restart-lag)
 	v.SetDefault("cm.rde.restart_settle", time.Minute)
 	v.SetDefault("cm.pipeline.default", "")
+	v.SetDefault("cm.cdn.url", "https://{tier}-p{program}-e{environment}.adobeaemcloud.com")
+	v.SetDefault("cm.cdn.purge.key", "")
 	v.SetDefault("cm.execution.interval", time.Second*30)
 	v.SetDefault("cm.execution.timeout", time.Hour*2)
 	v.SetDefault("cm.execution.start_skew", time.Minute)

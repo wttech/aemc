@@ -88,7 +88,7 @@ func (e *PipelineBusyError) Error() string {
 	if e.Reason != "" {
 		return message + ", not followed as " + e.Reason
 	}
-	return message + "; use '--if-busy attach-own' to follow it when these credentials started it, or '--if-busy attach' in any case"
+	return message + "; use '--if-busy wait' to start once it has ended, '--if-busy attach-own' to follow it when these credentials started it, or '--if-busy attach' in any case"
 }
 
 func (e *PipelineBusyError) ExitStatus() string { return ExitStatusBusy }

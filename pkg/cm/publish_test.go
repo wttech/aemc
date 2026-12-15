@@ -2,6 +2,7 @@ package cm
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +85,47 @@ func TestPublishSingleCommitReplacesBranchDeterministically(t *testing.T) {
 	assert.Equal(t, single.Commit, again.Commit)
 }
 
+func TestPublishAsksBeforeEachPush(t *testing.T) {
+	ctx := context.Background()
+	git, remote, source := publishFixture(t)
+	first, err := Publish(ctx, git, remote, "release", PublishOptions{Dir: source})
+	require.NoError(t, err)
+
+	asked := 0
+	unchanged, err := Publish(ctx, git, remote, "release", PublishOptions{Dir: source, BeforePush: func(context.Context) error {
+		asked++
+		return nil
+	}})
+	require.NoError(t, err)
+	assert.False(t, unchanged.Changed)
+	assert.Zero(t, asked, "a snapshot the branch already holds needs no push, so nothing is asked")
+
+	writeFile(t, source, "pom.xml", "<project version='2'/>")
+	commitAll(t, git.With(source), "Bump version")
+	refused := errors.New("pipeline busy")
+	_, err = Publish(ctx, git, remote, "release", PublishOptions{Dir: source, BeforePush: func(context.Context) error { return refused }})
+	assert.ErrorIs(t, err, refused)
+	assert.Equal(t, first.Commit, tip(t, git, remote, "release"), "a refused push leaves the branch as it was")
+
+	// another job publishes right before the first push, so the push is refused and repeated on the new tip
+	other := t.TempDir()
+	run(t, git.With(other), "clone", "--quiet", "--branch", "release", remote, ".")
+	writeFile(t, other, "README.md", "published by another job")
+	commitAll(t, git.With(other), "Another job")
+	asked = 0
+	published, err := Publish(ctx, git, remote, "release", PublishOptions{Dir: source, Retries: 1, BeforePush: func(context.Context) error {
+		asked++
+		if asked == 1 {
+			run(t, git.With(other), "push", "--quiet", "origin", "HEAD:refs/heads/release")
+		}
+		return nil
+	}})
+	require.NoError(t, err)
+	assert.True(t, published.Changed)
+	assert.Equal(t, 2, asked, "each push is asked for, also the one repeated on the new tip")
+	assert.Equal(t, published.Commit, tip(t, git, remote, "release"))
+}
+
 func TestPublishRefusesInvalidBranch(t *testing.T) {
 	git, remote, source := publishFixture(t)
 	for _, branch := range []string{"", "--force", "bad..name", "refs/heads/x y"} {
@@ -139,6 +181,11 @@ func writeFile(t *testing.T, dir, name, content string) {
 	file := filepath.Join(dir, filepath.FromSlash(name))
 	require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
 	require.NoError(t, os.WriteFile(file, []byte(content), 0o644))
+}
+
+func tip(t *testing.T, git gitx.Git, remote, branch string) string {
+	t.Helper()
+	return strings.TrimSpace(run(t, git.With(remote), "rev-parse", "refs/heads/"+branch))
 }
 
 // parents is the commit followed by its parents, as the remote has them.

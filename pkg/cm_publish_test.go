@@ -114,7 +114,7 @@ func TestCloudManagerRunCommitFollowsItsBuild(t *testing.T) {
 func TestCloudManagerRunCommitFollowsStartOnCommit(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{
-		"GET " + cmExecutionPath: executionReplies("building", "building-other"),
+		"GET " + cmExecutionPath: executionReplies("building-colleague", "building-other"),
 	})
 	_, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail, Commit: "1234567"})
 	assert.Equal(t, cm.ExitStatusBusy, exitStatus(err), "someone else's manual execution is not this run's")
@@ -122,4 +122,51 @@ func TestCloudManagerRunCommitFollowsStartOnCommit(t *testing.T) {
 	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail, Commit: "1234567"})
 	require.NoError(t, err, "the push started the execution; its commit is checked once known")
 	assert.False(t, run.Started)
+}
+
+func TestCloudManagerRunCommitFollowsOwnStart(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{
+		"GET " + cmExecutionPath: executionReplies("building"),
+	})
+	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail, Commit: "1234567"})
+	require.NoError(t, err, "a retried job follows what its first attempt started; its commit is checked once known")
+	assert.False(t, run.Started)
+	assert.Zero(t, f.fake.count("PUT "+cmExecutionPath))
+}
+
+func TestCloudManagerBeforePublish(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	idleFixture := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: idle()})
+	require.NoError(t, idleFixture.manager.BeforePublish(ctx, idleFixture.client, *idleFixture.pipeline, cm.RunOptions{IfBusy: cm.IfBusyFail}))
+
+	for _, busy := range []string{"building", "building-other"} {
+		for _, ifBusy := range []string{cm.IfBusyFail, cm.IfBusyAttach, cm.IfBusyAttachOwn} {
+			f := newCMFixture(t, map[string][]cmReply{"GET " + cmExecutionPath: executionReplies(busy)})
+			err := f.manager.BeforePublish(ctx, f.client, *f.pipeline, cm.RunOptions{IfBusy: ifBusy})
+			assert.Equal(t, cm.ExitStatusBusy, exitStatus(err), "a running execution cannot build what is not pushed yet (%s, '--if-busy %s')", busy, ifBusy)
+			assert.ErrorContains(t, err, "nothing was pushed")
+			assert.ErrorContains(t, err, "'--if-busy cancel'")
+		}
+	}
+
+	wait := newCMFixture(t, map[string][]cmReply{
+		"GET " + cmExecutionPath:          append(executionReplies("building-other"), idle()...),
+		"GET " + cmExecutionPath + "/500": executionReplies("building-other", "finished"),
+	})
+	require.NoError(t, wait.manager.BeforePublish(ctx, wait.client, *wait.pipeline, cm.RunOptions{IfBusy: cm.IfBusyWait}))
+	assert.Equal(t, 2, wait.fake.count("GET "+cmExecutionPath+"/500"), "the push waits until the running execution has ended")
+
+	for _, busy := range []string{"building", "building-other"} {
+		cancel := "PUT " + cmStepPath("2") + "/cancel"
+		f := newCMFixture(t, map[string][]cmReply{
+			"GET " + cmExecutionPath:          executionReplies(busy),
+			cancel:                            {{status: http.StatusAccepted}},
+			"GET " + cmExecutionPath + "/500": executionReplies(busy, "cancelled"),
+		})
+		require.NoError(t, f.manager.BeforePublish(ctx, f.client, *f.pipeline, cm.RunOptions{IfBusy: cm.IfBusyCancel}))
+		assert.Equal(t, 1, f.fake.count(cancel), "the running execution builds an older snapshot, so it is cancelled before pushing (%s)", busy)
+		assert.Equal(t, 2, f.fake.count("GET "+cmExecutionPath+"/500"), "the push waits until the cancelled execution has ended")
+	}
 }

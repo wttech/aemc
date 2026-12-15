@@ -254,7 +254,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			}
 			commit, _ := cmd.Flags().GetString("commit")
 			opts := cm.RunOptions{Ref: ref, Commit: commit, IfBusy: ifBusy, RefRestore: refRestore, BusyTimeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")}
-			publication, ok := c.cmRunPublish(ctx, cmd, client, *pipeline, opts)
+			publication, ok := c.cmRunPublish(ctx, cmd, client, pipeline, opts)
 			if !ok {
 				return
 			}
@@ -293,6 +293,9 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 					guard.Finish(execution)
 					if refRestore != "" {
 						c.SetOutput("refRestored", guard.Restored())
+					}
+					if err == nil {
+						err = guard.Err()
 					}
 				}
 				c.failedStepLog(ctx, client, err)
@@ -960,17 +963,19 @@ func interruptible() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
-// cmRunPublish publishes the directory of 'pipeline run --publish' to the branch the run builds, once the pipeline is free; nil without the flag.
-func (c *CLI) cmRunPublish(ctx context.Context, cmd *cobra.Command, client *cm.Client, pipeline cm.Pipeline, opts cm.RunOptions) (*cm.Publication, bool) {
+// cmRunPublish publishes the directory of 'pipeline run --publish' to the branch the run builds, once the pipeline is free;
+// nil without the flag. The pipeline is updated to its state after publishing.
+func (c *CLI) cmRunPublish(ctx context.Context, cmd *cobra.Command, client *cm.Client, pipeline *cm.Pipeline, opts cm.RunOptions) (*cm.Publication, bool) {
 	if !cmd.Flags().Changed("publish") {
 		return nil, true
 	}
 	dir, _ := cmd.Flags().GetString("publish")
-	publication, err := c.aem.CloudManager().PublishForRun(ctx, client, pipeline, dir, opts)
+	publication, fresh, err := c.aem.CloudManager().PublishForRun(ctx, client, *pipeline, dir, opts)
 	if err != nil {
 		c.Error(err)
 		return nil, false
 	}
+	*pipeline = *fresh
 	log.Info(publicationMessage(*publication))
 	c.SetOutput("publication", publication)
 	return publication, true

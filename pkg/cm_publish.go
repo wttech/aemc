@@ -84,15 +84,24 @@ func (m *CloudManager) Publish(ctx context.Context, repository cm.Repository, br
 }
 
 // PublishForRun publishes dir to the branch the pipeline run builds. Right before pushing, the pipeline is made free as
-// opts.IfBusy says, so a busy pipeline gets nothing pushed that it would build later.
-func (m *CloudManager) PublishForRun(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, dir string, opts cm.RunOptions) (*cm.Publication, error) {
+// opts.IfBusy says, so a busy pipeline gets nothing pushed that it would build later. The pipeline is returned as it is
+// after publishing: read again when it was awaited, as its ref may have changed meanwhile.
+func (m *CloudManager) PublishForRun(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, dir string, opts cm.RunOptions) (*cm.Publication, *cm.Pipeline, error) {
 	repository, branch, err := m.PublishTarget(ctx, "", opts.Ref)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return m.publish(ctx, *repository, branch, dir, false, func(ctx context.Context) error {
-		return m.BeforePublish(ctx, client, pipeline, opts)
+	awaited := false
+	publication, err := m.publish(ctx, *repository, branch, dir, false, func(ctx context.Context) error {
+		freed, err := m.BeforePublish(ctx, client, pipeline, opts)
+		awaited = awaited || freed
+		return err
 	})
+	if err != nil || !awaited {
+		return publication, &pipeline, err
+	}
+	fresh, err := cm.Read[cm.Pipeline](ctx, client, pipeline.Links)
+	return publication, fresh, err
 }
 
 func (m *CloudManager) publish(ctx context.Context, repository cm.Repository, branch, dir string, singleCommit bool, beforePush func(context.Context) error) (*cm.Publication, error) {

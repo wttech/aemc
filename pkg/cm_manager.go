@@ -314,7 +314,7 @@ func (m *CloudManager) RunPipeline(ctx context.Context, client *cm.Client, pipel
 }
 
 // BeforePublish makes the pipeline free before a commit it is to build is pushed, as opts.IfBusy says (see cm.Runner.BeforePublish).
-func (m *CloudManager) BeforePublish(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, opts cm.RunOptions) error {
+func (m *CloudManager) BeforePublish(ctx context.Context, client *cm.Client, pipeline cm.Pipeline, opts cm.RunOptions) (bool, error) {
 	return m.runner(client).BeforePublish(ctx, pipeline, opts)
 }
 

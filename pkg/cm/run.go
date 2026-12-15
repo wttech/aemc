@@ -83,6 +83,7 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 	if current != nil && followsCommit(pipeline, *current, opts, identity) {
 		return PipelineRun{Execution: current, RestoreRef: restoreTarget(pipeline, opts, "")}, nil
 	}
+	awaited := current != nil && (opts.IfBusy == IfBusyWait || opts.IfBusy == IfBusyCancel)
 	if current != nil && opts.IfBusy == IfBusyWait {
 		followed, err := r.awaitFree(ctx, pipeline, *current, opts)
 		if err != nil {
@@ -109,6 +110,14 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 			attached.RestoreRef = restoreTarget(pipeline, opts, "")
 		}
 		return attached, err
+	}
+	if awaited && opts.Ref != "" {
+		// read again, as the ref may have changed while the pipeline was awaited, e.g. another run restored it
+		fresh, err := Read[Pipeline](ctx, client, pipeline.Links)
+		if err != nil {
+			return run, err
+		}
+		pipeline = *fresh
 	}
 	if opts.Ref != "" && pipeline.Ref() == "" {
 		return run, fmt.Errorf("pipeline %s builds no code from git, so '--ref' does not apply to it", fmtx.Quote(pipeline.Name))
@@ -163,20 +172,21 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 
 // BeforePublish makes the pipeline free before a commit it is to build is pushed. A running execution cannot build a commit
 // not pushed yet, so it is never followed here: the push is refused, or the execution is awaited or cancelled first, as
-// opts.IfBusy says. A start between this check and the push is still caught by Run, which follows an execution the push started.
-func (r Runner) BeforePublish(ctx context.Context, pipeline Pipeline, opts RunOptions) error {
+// opts.IfBusy says; it tells whether the pipeline was awaited. A start between this check and the push is still caught by Run,
+// which follows an execution the push started.
+func (r Runner) BeforePublish(ctx context.Context, pipeline Pipeline, opts RunOptions) (bool, error) {
 	current, err := r.Client.CurrentExecution(ctx, pipeline)
 	if err != nil || current == nil {
-		return err
+		return false, err
 	}
 	switch opts.IfBusy {
 	case IfBusyWait:
 		_, err := r.awaitFree(ctx, pipeline, *current, RunOptions{BusyTimeout: opts.BusyTimeout})
-		return err
+		return true, err
 	case IfBusyCancel:
-		return r.cancelRunning(ctx, pipeline, *current, r.busyTimeout(opts))
+		return true, r.cancelRunning(ctx, pipeline, *current, r.busyTimeout(opts))
 	default:
-		return &PipelineBusyError{Pipeline: pipeline.Name, Execution: current, Reason: "it cannot build a snapshot not pushed yet, so nothing was pushed; " +
+		return false, &PipelineBusyError{Pipeline: pipeline.Name, Execution: current, Reason: "it cannot build a snapshot not pushed yet, so nothing was pushed; " +
 			"use '--if-busy wait' to publish once it has ended, or '--if-busy cancel' to replace it"}
 	}
 }

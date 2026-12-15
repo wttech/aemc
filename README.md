@@ -749,7 +749,7 @@ cm:
     status:
       ready: ["ready"]
       # Statuses after which an environment does not become ready by waiting, e.g. a failed update
-      failure: ["failed", "deploy_failed"]
+      failure: ["failed", "deploy_failed", "reset_failed"]
     # Reading environment logs ('environment log download|tail')
     log:
       # How often a followed log is read again
@@ -764,6 +764,20 @@ cm:
         pending: ["creating", "updating", "deleting"]
         failure: ["failed", "deleted_failed"]
         deleted: ["deleted"]
+
+  # Rapid Development Environments ('cm rde'), reached through the AEM Developer Console API on the environment's author host
+  rde:
+    # How often an update or the release is read when the RDE names no time, and how long a change is awaited
+    interval: 5s
+    timeout: 30m
+    # Longest wait between two reads an RDE may ask for ('Retry-After')
+    retry_after_max: 5s
+    # How long the log of an applied update may take to appear, e.g. for a dispatcher configuration
+    update_log_wait: 90s
+    # How often a followed log ('rde logs') is read
+    log_interval: 500ms
+    # How long a release still running right after a restart or reset is not taken as restarted
+    restart_settle: 1m
 
   pipeline:
     default: ${AEM_CM_PIPELINE_DEFAULT:-}
@@ -1079,7 +1093,7 @@ cm:
 3. Copy **Client ID**, **Client secret** and **Organization ID** from the credential's page to `AEM_CM_CLIENT_ID`, `AEM_CM_CLIENT_SECRET` and `AEM_CM_ORG_ID`: into `.env` locally, into secrets in CI.
 4. Check it: `aem cm program list` shows the programs.
 
-Deployment Manager is enough for every command; give no more, as the credential lives in CI. Cloud Manager allows:
+Deployment Manager is enough for every command but `rde reset`; give no more, as the credential lives in CI. Cloud Manager allows:
 
 | Commands | Roles |
 |---|---|
@@ -1087,6 +1101,24 @@ Deployment Manager is enough for every command; give no more, as the credential 
 | `pipeline cache-delete` | Deployment Manager |
 | `execution step log`, the log tail of a failed step, `environment log list\|download\|tail` | Deployment Manager, Developer |
 | `environment variable save\|delete`, `pipeline variable save\|delete` | Deployment Manager |
+| `rde reset` (a reset through Cloud Manager; with `--keep-mutable-content` or `--force` it goes through the RDE and needs no role) | Developer |
+
+`aem cm rde` works on the AEM instance of the RDE too, which takes access from the Admin Console, not from Cloud Manager roles:
+
+1. In the [Admin Console](https://adminconsole.adobe.com), open **Products**, **Adobe Experience Manager as a Cloud Service**, the RDE's author instance (`<program name>-<environment name>-author`), the product profile **AEM Users - author - Program … - Environment …**, the tab **API credentials**, and add the credential (listed by its project's name). The profile's access to AEM is all the commands need; AEM Administrators is not needed.
+2. For `logs`, allowlist the credential's client ID on the RDE with a configuration of kind `API` (a 403 "IMS Client ID not allowlisted" tells it is missing), installed by `aem cm rde install config`:
+
+   ```yaml
+   # config/api.yaml
+   kind: "API"
+   version: "1"
+   metadata:
+     envTypes: ["rde"]
+   data:
+     allowedClientIDs:
+       author:
+         - "<client ID>"
+   ```
 
 A 403 from Cloud Manager means the credential has no product profile with a role the command needs. Tokens from the AEM Developer Console (instance technical accounts, Local Development Tokens) are not accepted by Cloud Manager.
 
@@ -1220,6 +1252,30 @@ jobs:
 ```
 
 In GitLab CI, the same command runs in a job with `resource_group` in place of `concurrency`.
+
+### Rapid Development Environments
+
+`aem cm rde` puts code on a [Rapid Development Environment](https://experienceleague.adobe.com/en/docs/experience-manager-cloud-service/content/implementing/developing/rapid-development-environments) (RDE) in seconds, without a pipeline, as Adobe's `aio aem rde` plugin does, with the same credentials and exit codes as the other Cloud Manager commands.
+
+```shell
+aem cm rde status --environment acme-rde                                 # OSGi bundles and configurations installed, per service
+aem cm rde install all/target/acme.all-1.0.0.zip                         # a content package; a .jar is a bundle, a .json an OSGi configuration
+aem cm rde install dispatcher/src                                        # a dispatcher configuration or a built frontend, given as a directory
+aem cm rde install core/target/acme.core-1.0.0.jar --service author      # on one service only
+aem cm rde install ui.content/src/main/content/jcr_root/content/acme/en/.content.xml  # a node, put at '/content/acme/en'
+aem cm rde install logo.png --path /content/dam/acme/logo.png            # a file, put at the repository path given
+aem cm rde delete com.acme.core                                          # a bundle by symbolic name, or a configuration by PID
+aem cm rde logs --logger debug=com.acme --duration 10m                   # follow the author's log
+aem cm rde history --update 12                                           # an update with its log
+aem cm rde restart
+aem cm rde reset --yes                                                   # remove everything installed, content included
+```
+
+- **Awaited:** `install` and `delete` wait until the RDE has applied the change and show its log; a failed update exits with 2, a time-out with 4, and an RDE busy with another change with 5 (`--force` takes over an installation whose upload never came). Deleting what is not installed changes nothing; `delete` removes bundles and configurations, while content stays until a `reset`. A staged update, applied only after a restart, is a warning; `--restart` restarts at once.
+- **Types:** content packages (`jcr_root/`), OSGi bundles (`.jar`), OSGi configurations (`.json` named after the PID), content files and content XML (`.xml`, such as `.content.xml`) lying under `jcr_root/` or given `--path`, dispatcher configurations (`conf.dispatcher.d/`), frontends (`dist/` and `package.json`) and environment configurations of the config pipeline (`.yaml` files, such as `cdn.yaml` or `api.yaml`, with `envTypes: ["rde"]`) are told from the file; `--type` names it otherwise. A directory is zipped, and an http(s) address downloaded, first.
+- **Logs:** `logs` follows what the named loggers log from the moment it starts, until Ctrl+C or `--duration`. A service holds only a few log configurations: the one it adds is removed at the end, and `--replace` removes the oldest when none is free.
+- **Reset** removes the code and the content and cannot be undone, so it is confirmed in a terminal, or with `--yes` elsewhere; `--keep-mutable-content` keeps the content.
+- **Credentials:** the Cloud Manager credential reaches the RDE through the undocumented AEM Developer Console API on its author host (`instance.cloud.devconsole.path`), as Adobe's plugin does, so it also needs access to that AEM instance, and `logs` needs its client ID allowlisted; see [getting a credential](#getting-a-cloud-manager-credential).
 
 ## CI output
 

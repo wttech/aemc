@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // ErrBusy tells that a pipeline already runs an execution (412 Precondition Failed on start).
@@ -247,4 +248,26 @@ func (c *Client) SetVariables(ctx context.Context, links Links, changes []Variab
 		return err
 	}
 	return c.Patch(ctx, href, variableUpdates(changes), nil)
+}
+
+// EnvironmentRDE is the type of a Rapid Development Environment.
+const EnvironmentRDE = "rde"
+
+// AuthorURL is the address of an environment's author service, e.g. 'https://author-p1-e2.adobeaemcloud.com'.
+func (c *Client) AuthorURL(environment Environment) (string, error) {
+	link, ok := environment.Links[c.Rel("author")]
+	if !ok || link.Href == "" {
+		return "", fmt.Errorf("environment '%s' has no author address in Cloud Manager; it may still be created", environment.Name)
+	}
+	return strings.TrimSuffix(link.Href, "/"), nil
+}
+
+// ResetEnvironment starts resetting a Rapid Development Environment to its initial state, removing what was installed;
+// the environment has no link for it, so its address is built as Adobe's RDE plugin does (Adobe behavior cm-rde-reset-address).
+func (c *Client) ResetEnvironment(ctx context.Context, environment Environment) error {
+	href, err := Self(environment.Links)
+	if err != nil {
+		return err
+	}
+	return c.Put(ctx, strings.TrimSuffix(href, "/")+"/reset", nil, nil)
 }

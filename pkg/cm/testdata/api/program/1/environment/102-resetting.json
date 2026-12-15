@@ -1,0 +1,22 @@
+{
+  "id": "102",
+  "programId": "1",
+  "name": "acme-rde",
+  "type": "rde",
+  "status": "resetting",
+  "region": "va7",
+  "_links": {
+    "self": {
+      "href": "/api/program/1/environment/102"
+    },
+    "http://ns.adobe.com/adobecloud/rel/program": {
+      "href": "/api/program/1"
+    },
+    "http://ns.adobe.com/adobecloud/rel/author": {
+      "href": "{server}/"
+    },
+    "http://ns.adobe.com/adobecloud/rel/variables": {
+      "href": "/api/program/1/environment/102/variables"
+    }
+  }
+}

@@ -13,7 +13,19 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 )
+
+// RetryAfter parses a 'Retry-After' header given in seconds; ok is false when it is missing, negative or a date.
+func RetryAfter(value string) (wait time.Duration, ok bool) {
+	seconds, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || seconds < 0 {
+		return 0, false
+	}
+	return time.Duration(seconds) * time.Second, true
+}
 
 func FileNameFromURL(url string) string {
 	return stringsx.BeforeLast(stringsx.AfterLast(url, "/"), "?")

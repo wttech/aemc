@@ -294,6 +294,9 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 					if refRestore != "" {
 						c.SetOutput("refRestored", guard.Restored())
 					}
+					if err == nil {
+						err = guard.Err()
+					}
 				}
 				c.failedStepLog(ctx, client, err)
 				if c.executionOutput(execution, err) {

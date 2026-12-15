@@ -247,16 +247,24 @@ func (e *APIError) Error() string {
 	return message
 }
 
-// errorDetail is the human part of Adobe's error body ('title' or 'message'), otherwise the body shortened.
+// errorDetail is the human part of Adobe's error body ('title' or 'message', with the reasons of invalid parameters),
+// otherwise the body shortened.
 func errorDetail(body string) string {
 	var parsed struct {
-		Title        string `json:"title"`
-		Message      string `json:"message"`
-		ErrorMessage string `json:"errorMessage"`
+		Title         string `json:"title"`
+		Message       string `json:"message"`
+		ErrorMessage  string `json:"errorMessage"`
+		InvalidParams []struct {
+			Name   string `json:"name"`
+			Reason string `json:"reason"`
+		} `json:"invalidParams"`
 	}
 	if json.Unmarshal([]byte(body), &parsed) == nil {
 		for _, detail := range []string{parsed.Title, parsed.Message, parsed.ErrorMessage} {
 			if detail != "" {
+				for _, param := range parsed.InvalidParams {
+					detail += fmt.Sprintf(" %s: %s.", param.Name, param.Reason)
+				}
 				return detail
 			}
 		}

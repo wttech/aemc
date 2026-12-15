@@ -40,4 +40,19 @@ func TestClientSendsCredentialsOnlyToAPI(t *testing.T) {
 	client := New(Options{EntryURL: "https://cloudmanager.example/api/tenants", Transport: http.DefaultTransport})
 	err := client.Get(context.Background(), "https://elsewhere.example/api/x", nil)
 	assert.ErrorContains(t, err, "refusing to send the credentials there")
+	err = client.Get(context.Background(), "http://cloudmanager.example/api/x", nil)
+	assert.ErrorContains(t, err, "refusing to send the credentials there", "never over plain HTTP")
+}
+
+func TestAuthorURLKeepsTheScheme(t *testing.T) {
+	t.Parallel()
+	client := New(Options{EntryURL: "https://cloudmanager.example/api/tenants", RelPrefix: "rel/"})
+	environment := func(href string) Environment {
+		return Environment{Name: "acme-rde", Links: Links{"rel/author": {Href: href}}}
+	}
+	author, err := client.AuthorURL(environment("https://author-p1-e2.example/"))
+	assert.NoError(t, err)
+	assert.Equal(t, "https://author-p1-e2.example", author)
+	_, err = client.AuthorURL(environment("http://author-p1-e2.example/"))
+	assert.ErrorContains(t, err, "refusing to send the credentials there")
 }

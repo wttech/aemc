@@ -10,6 +10,7 @@ import (
 	"net/http"
 	nurl "net/url"
 	"reflect"
+	"sync"
 	"time"
 )
 
@@ -17,6 +18,8 @@ import (
 type HTTP struct {
 	instance *Instance
 	baseURL  string
+	// releaseUnreadable warns once that hibernation cannot be confirmed, instead of on every request of an await loop
+	releaseUnreadable sync.Once
 }
 
 func NewHTTP(instance *Instance, baseURL string) *HTTP {

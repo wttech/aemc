@@ -83,8 +83,9 @@ func TestPrepareTellsTypes(t *testing.T) {
 	named, err := Prepare(filepath.Join(dir, "other.zip"), devconsole.ArtifactContentPackage, "", nil)
 	require.NoError(t, err)
 	assert.Equal(t, devconsole.ArtifactContentPackage, named.Type)
-	_, err = Prepare(filepath.Join(dir, "core.jar"), "content-blob", "", nil)
-	assert.ErrorContains(t, err, "not supported")
+	added, err := Prepare(filepath.Join(dir, "core.jar"), "content-blob", "", nil)
+	require.NoError(t, err, "a type Adobe adds is sent as given")
+	assert.Equal(t, "content-blob", added.Type)
 }
 
 func TestPrepareZipsDirectories(t *testing.T) {

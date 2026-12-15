@@ -37,7 +37,7 @@ func TestCloudManagerLiveRDE(t *testing.T) {
 
 	update, err := env.Install(ctx, *source, rde.InstallOptions{Service: "author", Timeout: 10 * time.Minute})
 	require.NoError(t, err)
-	assert.Equal(t, devconsole.UpdateCompleted, update.Status)
+	assert.Equal(t, "completed", update.Status)
 
 	status, err := env.Status(ctx)
 	require.NoError(t, err)

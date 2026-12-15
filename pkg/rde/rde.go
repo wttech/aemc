@@ -25,6 +25,8 @@ type Settings struct {
 	LogInterval    time.Duration // between two reads of a log tail
 	RestartSettle  time.Duration // how long a release still running after a restart is not taken as restarted
 	RequestTimeout time.Duration
+	Statuses       devconsole.UpdateStatuses
+	BusyReasons    []string // what the API answers when it refuses a change as another one is being applied
 }
 
 // RDE is one Rapid Development Environment, reached through its AEM Developer Console API.
@@ -155,11 +157,15 @@ func (r RDE) complete(ctx context.Context, id devconsole.ID, step *devconsole.Up
 	for _, line := range update.Logs {
 		log.Infof("RDE %s > update '%s' > %s", r.Name, id, line)
 	}
-	switch update.Status {
-	case devconsole.UpdateFailed:
+	statuses := r.Settings.Statuses
+	switch {
+	case lo.Contains(statuses.Failure, update.Status):
 		return update, &UpdateFailedError{RDE: r.Name, Update: *update}
-	case devconsole.UpdateStaged:
-		log.Warnf("RDE %s > update '%s' > staged: it applies after a restart ('aem cloudmanager rde restart')", r.Name, id)
+	case lo.Contains(statuses.Staged, update.Status):
+		log.Warnf("RDE %s > update '%s' > %s: it applies after a restart ('aem cloudmanager rde restart')", r.Name, id, update.Status)
+	case !lo.Contains(statuses.Success, update.Status):
+		// a status no set names may be a new failure, so it never passes as success
+		return update, fmt.Errorf("RDE %s > update '%s' > ended with the unknown status '%s'; check its log with 'aem cloudmanager rde history --update %s' and name the status in 'cm.rde.update.status.*'", r.Name, id, update.Status, id)
 	}
 	return update, nil
 }
@@ -169,7 +175,7 @@ func (r RDE) awaitUpdate(ctx context.Context, id devconsole.ID, step *devconsole
 	deadline := time.Now().Add(timeout)
 	reported := ""
 	for {
-		pending := step.RetryAfter > 0 || step.Update == nil || step.Update.Pending()
+		pending := step.RetryAfter > 0 || step.Update == nil || lo.Contains(r.Settings.Statuses.Pending, step.Update.Status)
 		if step.Update != nil && step.Update.Status != reported {
 			log.Infof("RDE %s > update '%s' > %s", r.Name, id, step.Update.Status)
 			reported = step.Update.Status
@@ -260,8 +266,8 @@ func (r RDE) AwaitRestarted(ctx context.Context, timeout time.Duration) error {
 				log.Infof("RDE %s > release %s", r.Name, release.State)
 				reported = release.State
 			}
-			left = left || release.State != devconsole.ReleaseRunning
-			if release.State == devconsole.ReleaseRunning && (left || !time.Now().Before(settle)) {
+			left = left || !release.Running()
+			if release.Running() && (left || !time.Now().Before(settle)) {
 				return nil
 			}
 		case ctx.Err() != nil:
@@ -282,7 +288,7 @@ func (r RDE) AwaitRestarted(ctx context.Context, timeout time.Duration) error {
 
 // wrap names the RDE in an API error and tells a busy RDE apart.
 func (r RDE) wrap(err error) error {
-	if devconsole.Busy(err) {
+	if devconsole.Busy(err, r.Settings.BusyReasons) {
 		return &BusyError{RDE: r.Name, Cause: err}
 	}
 	return fmt.Errorf("RDE %s > %w", r.Name, err)

@@ -23,6 +23,13 @@ func (m *CloudManager) RDESettings() rde.Settings {
 		LogInterval:    cv.GetDuration("cm.rde.log_interval"),
 		RestartSettle:  cv.GetDuration("cm.rde.restart_settle"),
 		RequestTimeout: cv.GetDuration("cm.api.timeout"),
+		Statuses: devconsole.UpdateStatuses{
+			Pending: cv.GetStringSlice("cm.rde.update.status.pending"),
+			Success: cv.GetStringSlice("cm.rde.update.status.success"),
+			Staged:  cv.GetStringSlice("cm.rde.update.status.staged"),
+			Failure: cv.GetStringSlice("cm.rde.update.status.failure"),
+		},
+		BusyReasons: cv.GetStringSlice("cm.rde.busy_reasons"),
 	}
 }
 
@@ -51,6 +58,7 @@ func (m *CloudManager) FindRDE(ctx context.Context, programRef, ref string) (*cm
 		Client: &devconsole.Client{
 			BaseURL: author + cv.GetString("instance.cloud.devconsole.path"),
 			HTTP:    &http.Client{Transport: transport, Timeout: timeout},
+			States:  devconsoleStates(cv),
 		},
 		Upload:   &http.Client{},
 		Settings: m.RDESettings(),

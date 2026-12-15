@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,14 +34,13 @@ func ArtifactTypes() []string {
 	return []string{ArtifactBundle, ArtifactConfig, ArtifactContentPackage, ArtifactContentFile, ArtifactContentXML, ArtifactDispatcherConfig, ArtifactFrontend, ArtifactEnvConfig}
 }
 
-// Update statuses; an update is pending until it is completed, failed or staged.
-const (
-	UpdateWaiting    = "waiting"
-	UpdateProcessing = "processing"
-	UpdateStaged     = "staged" // installed, applied after a restart
-	UpdateCompleted  = "completed"
-	UpdateFailed     = "failed"
-)
+// UpdateStatuses are the configured status sets of updates, so a status Adobe adds is judged by configuration, not by code.
+type UpdateStatuses struct {
+	Pending []string // still being applied
+	Success []string // applied
+	Staged  []string // installed, applied only after a restart
+	Failure []string
+}
 
 // StatusReady is the status of an RDE that accepts updates.
 const StatusReady = "Ready"
@@ -154,11 +154,6 @@ type Update struct {
 	Timestamps      map[string]string `json:"timestamps,omitempty" yaml:"timestamps,omitempty"`
 	DeletedArtifact *Artifact         `json:"deletedArtifact,omitempty" yaml:"deleted_artifact,omitempty"`
 	Logs            []string          `json:"logs,omitempty" yaml:"logs,omitempty"`
-}
-
-// Pending tells whether the update is still being applied.
-func (u Update) Pending() bool {
-	return u.Status == UpdateWaiting || u.Status == UpdateProcessing
 }
 
 // Label names what the update changes, e.g. 'install osgi-config com.acme.Service on author'.
@@ -325,14 +320,14 @@ func (r reply) updateStep() (*UpdateStep, error) {
 	return step, nil
 }
 
-// Busy tells whether err is the API refusing a change as the RDE applies another one.
-func Busy(err error) bool {
+// Busy tells whether err is the API refusing a change as the RDE applies another one, told by the reasons it gives,
+// e.g. 'Deployment in progress'.
+func Busy(err error, reasons []string) bool {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) {
 		return false
 	}
-	body := strings.TrimSpace(apiErr.Body)
-	return body == "Deployment in progress" || body == "Concurrent modification"
+	return slices.Contains(reasons, apiErr.detail())
 }
 
 // Restart restarts the author and publish services.

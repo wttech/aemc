@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
+	"github.com/spf13/viper"
 	"github.com/wttech/aemc/pkg/devconsole"
 	"github.com/wttech/aemc/pkg/instance"
 )
@@ -96,6 +98,19 @@ func (e CloudEnvironment) client() *devconsole.Client {
 			Transport: e.instance.HTTP().Transport(),
 			Timeout:   cv.GetDuration("instance.cloud.devconsole.timeout"),
 		},
+		States: devconsoleStates(cv),
+	}
+}
+
+// devconsoleStates are the release and tier states of the AEM Developer Console API, after 'instance.cloud.release.*'.
+func devconsoleStates(cv *viper.Viper) devconsole.States {
+	return devconsole.States{
+		ReleaseRunning:    cv.GetStringSlice("instance.cloud.release.state.running"),
+		ReleaseHibernated: cv.GetStringSlice("instance.cloud.release.state.hibernated"),
+		TierRunning:       cv.GetStringSlice("instance.cloud.release.tier.state.running"),
+		TierStarting:      cv.GetStringSlice("instance.cloud.release.tier.state.starting"),
+		TierStopped:       cv.GetStringSlice("instance.cloud.release.tier.state.stopped"),
+		TierUpdating:      cv.GetStringSlice("instance.cloud.release.tier.state.updating"),
 	}
 }
 
@@ -158,7 +173,7 @@ func (e CloudEnvironment) AwaitRunning(until string) error {
 		return fmt.Errorf("environment '%s' > cannot await '%s'; use one of: %s", e.Name(), until, strings.Join(ReleaseUntilValues(), ", "))
 	}
 	if until == ReleaseUntilAll {
-		return e.await("running", func(release devconsole.Release) bool { return release.State == devconsole.ReleaseRunning })
+		return e.await("running", func(release devconsole.Release) bool { return release.Running() })
 	}
 	if release, err := e.Release(); err == nil {
 		if _, ok := release.Tiers[until]; !ok {
@@ -174,6 +189,7 @@ func (e CloudEnvironment) await(expected string, done func(devconsole.Release) b
 	timeout := cv.GetDuration("instance.cloud.release.timeout")
 	started := time.Now()
 	reported := ""
+	warned := map[string]bool{}
 	for {
 		release, err := e.Release()
 		if err != nil {
@@ -182,6 +198,12 @@ func (e CloudEnvironment) await(expected string, done func(devconsole.Release) b
 			if done(*release) {
 				log.Infof("environment '%s' > %s after %s", e.Name(), expected, time.Since(started).Round(time.Second))
 				return nil
+			}
+			for _, unknown := range release.UnknownTierStates() {
+				if !warned[unknown] {
+					log.Warnf("environment '%s' > tier %s has a state no set names, so it is not taken as running; name it in 'instance.cloud.release.tier.state.*'", e.Name(), unknown)
+					warned[unknown] = true
+				}
 			}
 			if summary := releaseSummary(*release); summary != reported {
 				log.Infof("environment '%s' > awaiting %s: %s", e.Name(), expected, summary)
@@ -196,12 +218,12 @@ func (e CloudEnvironment) await(expected string, done func(devconsole.Release) b
 }
 
 func releaseSummary(release devconsole.Release) string {
-	tiers := lo.Map(cloudTiers, func(name string, _ int) string {
-		tier, ok := release.Tiers[name]
-		if !ok {
-			return name + " unknown"
+	tiers := lo.Map(slices.Sorted(maps.Keys(release.Tiers)), func(name string, _ int) string {
+		tier := release.Tiers[name]
+		if phase := tier.Phase(); phase != devconsole.TierUnknown {
+			return name + " " + phase
 		}
-		return name + " " + tier.Phase()
+		return fmt.Sprintf("%s '%s'", name, tier.State)
 	})
 	return fmt.Sprintf("release %s (%s)", release.State, strings.Join(tiers, ", "))
 }

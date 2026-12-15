@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/wttech/aemc/pkg/common/httpx"
 )
 
 // ErrBusy tells that a pipeline already runs an execution (412 Precondition Failed on start).
@@ -258,6 +260,10 @@ func (c *Client) AuthorURL(environment Environment) (string, error) {
 	link, ok := environment.Links[c.Rel("author")]
 	if !ok || link.Href == "" {
 		return "", fmt.Errorf("environment '%s' has no author address in Cloud Manager; it may still be created", environment.Name)
+	}
+	if !strings.HasPrefix(httpx.Origin(link.Href), httpx.Scheme(c.opts.EntryURL)+"://") {
+		// the Cloud Manager credentials go there too, so never over a weaker scheme than to the API itself
+		return "", fmt.Errorf("environment '%s' has an author address '%s' not using %s like the Cloud Manager API; refusing to send the credentials there", environment.Name, link.Href, httpx.Scheme(c.opts.EntryURL))
 	}
 	return strings.TrimSuffix(link.Href, "/"), nil
 }

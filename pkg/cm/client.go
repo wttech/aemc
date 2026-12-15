@@ -55,7 +55,7 @@ func New(opts Options) *Client {
 		SetRetryMaxWaitTime(opts.RetryMaxWait).
 		SetRetryAfter(retryAfter).
 		AddRetryCondition(transient).
-		SetRedirectPolicy(resty.DomainCheckRedirectPolicy(hostname(opts.EntryURL)))
+		SetRedirectPolicy(resty.RedirectPolicyFunc(httpx.RedirectWithin(opts.EntryURL)))
 	if opts.RequestLog != nil {
 		rest.OnRequestLog(opts.RequestLog)
 	}
@@ -178,9 +178,9 @@ func (c *Client) send(ctx context.Context, method, href string, body any, result
 		request.SetResult(result)
 	}
 	target := c.absolute(href)
-	if host(target) != host(c.opts.EntryURL) {
-		// the credentials go with every request, so they are sent nowhere but to the Cloud Manager API
-		return nil, fmt.Errorf("Cloud Manager API link '%s' leads away from '%s'; refusing to send the credentials there", href, host(c.opts.EntryURL))
+	if !httpx.SameOrigin(target, c.opts.EntryURL) {
+		// the credentials go with every request, so they are sent nowhere but to the Cloud Manager API, and never over plain HTTP
+		return nil, fmt.Errorf("Cloud Manager API link '%s' leads away from '%s'; refusing to send the credentials there", href, httpx.Origin(c.opts.EntryURL))
 	}
 	response, err := request.Execute(method, target)
 	if err != nil {
@@ -204,24 +204,6 @@ func (c *Client) absolute(href string) string {
 		}
 	}
 	return origin + "/" + strings.TrimPrefix(href, "/")
-}
-
-// host is the host (with port) of an address; empty when it cannot be parsed.
-func host(address string) string {
-	parsed, err := url.Parse(address)
-	if err != nil {
-		return ""
-	}
-	return parsed.Host
-}
-
-// hostname is the host of an address without its port.
-func hostname(address string) string {
-	parsed, err := url.Parse(address)
-	if err != nil {
-		return ""
-	}
-	return parsed.Hostname()
 }
 
 // ErrToken marks a failure to obtain an access token; the request it was for was not sent.

@@ -41,10 +41,13 @@ jobs:
         with:
           version: 2026.11.6
 
+      - name: Release notes from the changelog
+        run: mise run release-notes "${GITHUB_REF_NAME#v}" > "$RUNNER_TEMP/release-notes.md"
+
       - uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: v2.20.5
-          args: release
+          args: release --release-notes=${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

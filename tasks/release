@@ -16,6 +16,8 @@ if [ -z "$VERSION" ]; then
     exit 1
 fi
 
+mise run release-notes "$VERSION" > /dev/null
+
 GIT_STAT=$(git diff --stat || true)
 
 if [ "$GIT_STAT" != '' ]; then

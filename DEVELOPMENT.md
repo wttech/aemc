@@ -76,11 +76,13 @@ Simply run task:
 mise run release <major.minor.patch>
 ```
 
-It will:
+First give the version its section in [CHANGELOG.md](CHANGELOG.md), with the release date, through a pull request; the task refuses a version without one. It will:
 
-* bump version is source files automatically,
-* commit changes,
-* push release tag that will initiate [release workflow](.github/workflows/release-perform.yml).
+* bump the version in source files,
+* commit the changes, if any (a bump already merged through the pull request leaves none),
+* push the release tag that starts the [release workflow](.github/workflows/release-perform.yml).
+
+The release notes on GitHub are the version's section of the changelog, with links pinned to its tag (`mise run release-notes <version>` prints them).
 
 The release workflow first runs the [end-to-end test](.github/workflows/test.yml) and publishes nothing if it fails. The test sets up real AEM instances with the binary built in the same run, in a project scaffolded for each task runner and AEM version (the latest AEM SDK and AEM 6.6), each on the newest Java it supports. It takes over 15 minutes, so it does not run for pull requests: run it on demand from any branch with the *Run workflow* button. AEM distributions and the license come from S3, read through a GitHub OIDC role named by the repository variables `AWS_ROLE_ARN`, `AWS_REGION` and `AWS_S3_BUCKET_NAME`; without them the test fails at its first step.
 

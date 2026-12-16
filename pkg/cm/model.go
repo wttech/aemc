@@ -149,6 +149,8 @@ type Execution struct {
 	PipelineID string `json:"pipelineId" yaml:"pipeline_id"`
 	Status     string `json:"status" yaml:"status"`
 	Trigger    string `json:"trigger" yaml:"trigger"`
+	// Mode is the pipeline execution mode, e.g. ModeEmergency; empty when Cloud Manager tells none.
+	Mode       string `json:"pipelineExecutionMode,omitempty" yaml:"mode,omitempty"`
 	User       string `json:"user,omitempty" yaml:"user,omitempty"`
 	CreatedAt  string `json:"createdAt,omitempty" yaml:"created_at,omitempty"`
 	FinishedAt string `json:"finishedAt,omitempty" yaml:"finished_at,omitempty"`

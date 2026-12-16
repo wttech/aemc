@@ -48,6 +48,9 @@ type RunOptions struct {
 	RefRestore string
 	// BusyTimeout bounds waiting for the running execution to end with IfBusyWait and IfBusyCancel; zero means the execution timeout.
 	BusyTimeout time.Duration
+	// Mode is the pipeline execution mode to start in, e.g. ModeEmergency; empty leaves it to Cloud Manager. A running
+	// execution in another mode is never taken as this run's.
+	Mode string
 }
 
 // PipelineRun is the outcome of starting a pipeline.
@@ -95,7 +98,7 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 		current = nil
 	}
 	if current != nil && opts.IfBusy == IfBusyCancel {
-		if ownExecution(*current, identity) && (opts.Ref == "" || buildingRef(*current, pipeline) == opts.Ref) {
+		if ownExecution(*current, identity) && (opts.Ref == "" || buildingRef(*current, pipeline) == opts.Ref) && !otherMode(*current, opts.Mode) {
 			log.Infof("pipeline %s > execution '%s' was started by these credentials, so it is followed instead of cancelled", fmtx.Quote(pipeline.Name), current.ID)
 			return PipelineRun{Execution: current, RestoreRef: restoreTarget(pipeline, opts, "")}, nil
 		}
@@ -136,13 +139,16 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 	}
 	run.RestoreRef = restoreTarget(pipeline, opts, run.PreviousRef)
 	requested := time.Now()
-	execution, err := client.StartExecution(ctx, pipeline)
+	execution, err := client.StartExecution(ctx, pipeline, opts.Mode)
 	if err == nil && execution.ID == "" {
 		err = fmt.Errorf("the answer to the start names no execution")
 	}
 	switch {
 	case err == nil:
-		log.Infof("pipeline %s > started execution '%s'", fmtx.Quote(pipeline.Name), execution.ID)
+		log.Infof("pipeline %s > started execution '%s'%s", fmtx.Quote(pipeline.Name), execution.ID, lo.Ternary(opts.Mode == "", "", " in "+ModeName(opts.Mode)+" mode"))
+		if otherMode(*execution, opts.Mode) {
+			log.Warnf("pipeline %s > execution '%s' runs in %s mode, not in %s mode as asked", fmtx.Quote(pipeline.Name), execution.ID, ModeName(execution.Mode), ModeName(opts.Mode))
+		}
 	case errors.Is(err, ErrBusy):
 		// started by someone else in the meantime
 		current, readErr := client.CurrentExecution(ctx, pipeline)
@@ -157,9 +163,12 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 		return attached, nil
 	case Permanent(err) || TokenFailure(err):
 		// refused, or not sent at all as no access token was obtained
+		if Permanent(err) && opts.Mode == ModeEmergency {
+			err = fmt.Errorf("%w; emergency mode exists only in Cloud Manager for Adobe Managed Services, on programs Adobe's Customer Success Engineer enabled it for", err)
+		}
 		return notStarted(ctx, client, pipeline, run, opts, err)
 	default:
-		execution = r.adoptLostStart(ctx, pipeline, requested)
+		execution = r.adoptLostStart(ctx, pipeline, requested, opts.Mode)
 		if execution == nil {
 			return run, fmt.Errorf("cannot tell whether pipeline %s started: %w; check with 'aem cloudmanager execution read --current' before running it again", fmtx.Quote(pipeline.Name), err)
 		}
@@ -175,6 +184,9 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 // opts.IfBusy says; it tells whether the pipeline was awaited. A start between this check and the push is still caught by Run,
 // which follows an execution the push started.
 func (r Runner) BeforePublish(ctx context.Context, pipeline Pipeline, opts RunOptions) (bool, error) {
+	if pipeline.Trigger == TriggerOnCommit && opts.Mode != "" && opts.Mode != ModeNormal {
+		return false, fmt.Errorf("pipeline %s runs on every push and a push starts it in Cloud Manager's own mode, so it cannot run in %s mode on what is published; nothing was pushed", fmtx.Quote(pipeline.Name), ModeName(opts.Mode))
+	}
 	current, err := r.Client.CurrentExecution(ctx, pipeline)
 	if err != nil || current == nil {
 		return false, err
@@ -265,6 +277,12 @@ func whenBusy(pipeline Pipeline, current Execution, opts RunOptions, identity st
 		if built := current.CommitID(); opts.Commit != "" && built != "" && !SameCommit(built, opts.Commit) {
 			return refuse(fmt.Sprintf("it builds commit '%s', not '%s'", built, opts.Commit))
 		}
+		if otherMode(current, opts.Mode) {
+			return refuse(fmt.Sprintf("it runs in %s mode, not in %s mode", ModeName(current.Mode), ModeName(opts.Mode)))
+		}
+		if opts.Mode != "" && current.Mode == "" {
+			log.Warnf("pipeline %s > execution '%s' tells no mode, so it is followed without checking it runs in %s mode", fmtx.Quote(pipeline.Name), current.ID, ModeName(opts.Mode))
+		}
 		log.Infof("pipeline %s > attached to execution '%s' (%s, trigger %s, started by %s)", fmtx.Quote(pipeline.Name), current.ID, current.Status, current.Trigger, current.StartedBy())
 		return PipelineRun{Execution: &current}, nil
 	case IfBusyCancel:
@@ -328,10 +346,11 @@ func (r Runner) busyTimeout(opts RunOptions) time.Duration {
 	return lo.Ternary(opts.BusyTimeout > 0, opts.BusyTimeout, r.Settings.Timeout)
 }
 
-// adoptLostStart finds the execution a start whose answer was lost has begun: running, started by these credentials, not before the start.
-func (r Runner) adoptLostStart(ctx context.Context, pipeline Pipeline, requested time.Time) *Execution {
+// adoptLostStart finds the execution a start whose answer was lost has begun: running, started by these credentials, not before
+// the start, in the mode asked.
+func (r Runner) adoptLostStart(ctx context.Context, pipeline Pipeline, requested time.Time, mode string) *Execution {
 	current, err := r.Client.CurrentExecution(ctx, pipeline)
-	if err != nil || current == nil || !ownExecution(*current, r.Identity) {
+	if err != nil || current == nil || !ownExecution(*current, r.Identity) || otherMode(*current, mode) {
 		return nil
 	}
 	if created := current.CreatedTime(); created.IsZero() || created.Before(requested.Add(-r.Settings.StartSkew)) {
@@ -347,7 +366,7 @@ func ownExecution(execution Execution, identity string) bool {
 
 // followsCommit tells whether the running execution is this run's as it builds the requested commit (and ref), whatever IfBusy says.
 func followsCommit(pipeline Pipeline, current Execution, opts RunOptions, identity string) bool {
-	if opts.Commit == "" || !buildsCommit(current, opts.Commit, identity) || (opts.Ref != "" && buildingRef(current, pipeline) != opts.Ref) {
+	if opts.Commit == "" || !buildsCommit(current, opts.Commit, identity) || (opts.Ref != "" && buildingRef(current, pipeline) != opts.Ref) || otherMode(current, opts.Mode) {
 		return false
 	}
 	switch {

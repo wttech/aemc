@@ -164,7 +164,7 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 	case Permanent(err) || TokenFailure(err):
 		// refused, or not sent at all as no access token was obtained
 		if Permanent(err) && opts.Mode == ModeEmergency {
-			err = fmt.Errorf("%w; emergency mode runs only where Adobe enabled it for the program: ask Adobe's Customer Success Engineer (Adobe offers it to Managed Services programs)", err)
+			err = fmt.Errorf("%w; emergency mode exists only in Cloud Manager for Adobe Managed Services, on programs Adobe's Customer Success Engineer enabled it for", err)
 		}
 		return notStarted(ctx, client, pipeline, run, opts, err)
 	default:

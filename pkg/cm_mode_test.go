@@ -34,17 +34,19 @@ func TestCloudManagerParseMode(t *testing.T) {
 	assert.ErrorContains(t, err, "must be one of: normal, emergency")
 }
 
-// A program Adobe has not enabled emergency mode for refuses the start: the ref goes back at once and the reason is told.
+// A program without emergency mode refuses the start: the ref goes back at once and the reason is told. The answer is the one
+// an AEM as a Cloud Service program gave.
 func TestCloudManagerRunModeRefused(t *testing.T) {
 	t.Parallel()
 	refused := map[string][]cmReply{
 		"GET " + cmExecutionPath:  idle(),
 		"PATCH " + cmPipelinePath: {{file: "program/1/pipeline/10"}},
-		"PUT " + cmExecutionPath:  {{status: http.StatusBadRequest, body: `{"title":"Pipeline execution failed","status":400}`}},
+		"PUT " + cmExecutionPath: {{status: http.StatusBadRequest, body: `{"type":"http://ns.adobe.com/adobecloud/generic-exception","status":400,"title":"Generic error",` +
+			`"errors":["Application=1 is not AMS and Emergency Mode is supported for AMS programs only."]}`}},
 	}
 	f := newCMFixture(t, refused)
 	run, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail, Mode: cm.ModeEmergency, Ref: "release/1.2", RefRestore: cm.RefRestorePrevious})
-	assert.ErrorContains(t, err, "Pipeline execution failed")
+	assert.ErrorContains(t, err, "Emergency Mode is supported for AMS programs only")
 	assert.ErrorContains(t, err, "Customer Success Engineer")
 	assert.True(t, run.RefRestored)
 

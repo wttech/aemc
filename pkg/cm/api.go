@@ -11,7 +11,8 @@ import (
 	"github.com/wttech/aemc/pkg/common/httpx"
 )
 
-// ErrBusy tells that a pipeline already runs an execution (412 Precondition Failed on start).
+// ErrBusy tells that Cloud Manager refused to start a pipeline (412 Precondition Failed): it runs an execution already,
+// or, when none runs, something else stands in the way, such as an environment being updated; the answer says which.
 var ErrBusy = errors.New("pipeline is busy with another execution")
 
 // Programs lists the programs of every tenant the credentials reach.
@@ -148,7 +149,7 @@ func (c *Client) StartExecution(ctx context.Context, pipeline Pipeline) (*Execut
 	execution := new(Execution)
 	if err := c.Put(ctx, href, map[string]any{}, execution); err != nil {
 		if HasStatus(err, http.StatusPreconditionFailed) {
-			return nil, ErrBusy
+			return nil, fmt.Errorf("%w: %w", ErrBusy, err)
 		}
 		return nil, err
 	}

@@ -22,13 +22,9 @@ Instances · Packages · Content · OSGi · Cloud Manager · Rapid Development E
 
 ---
 
-**AEM Compose**
-
-AEM Compose (AEMC) is one tool for Adobe Experience Manager wherever it runs: on a developer's machine, on your own servers or as a Cloud Service.
-
 - **Develop locally:** AEM SDK or quickstart instances set up, started and backed up in minutes, with the JDK tied to the project; packages, OSGi and content synchronized both ways.
 - **Deploy anywhere:** the same commands install packages, configure OSGi and replicate on local, on-premise and AMS instances alike, from a laptop or CI.
-- **Deliver to AEM as a Cloud Service:** Cloud Manager pipelines run and awaited from any CI, releases approved, variables kept as code, code published to Cloud Manager git, the CDN purged, logs followed, and Rapid Development Environments updated in seconds ([details](#cloud-manager)).
+- **Deliver to AEM as a Cloud Service:** releases through Cloud Manager from any CI, with outcomes CI can act on, and Rapid Development Environments updated in seconds ([details](#cloud-manager)).
 - **Automate:** Terraform, Pulumi and Ansible build on the same core.
 
 One binary, written in Go, for every operating system and architecture, with nothing to install first ([releases](https://github.com/wttech/aemc/releases)).
@@ -223,7 +219,7 @@ go run aem.go
 | **Read logs** | environment logs listed, downloaded and followed live ([more](docs/cloudmanager.md#environment-logs)) |
 | **Develop on an RDE** | code and content installed in seconds ([more](docs/cloudmanager.md#rapid-development-environments)) |
 
-Under the hood, Cloud Manager's maintenance, rate limits and outages are waited out, a status Adobe adds is handled by configuration and never taken as success, and the same binary runs on Linux, macOS and Windows.
+Under the hood, Cloud Manager's maintenance, rate limits and outages are waited out, and a status Adobe adds is handled by configuration, never taken as success.
 
 A release to production in one command: a run someone else left on the pipeline is cancelled, the approval is advanced as soon as it waits, and a summary is printed.
 

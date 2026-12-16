@@ -51,7 +51,7 @@ func (t Target) Validate() error {
 // Purged is one purge request done.
 type Purged struct {
 	URL           string `json:"url" yaml:"url"`
-	SurrogateKeys string `json:"surrogate_keys,omitempty" yaml:"surrogate_keys,omitempty"`
+	SurrogateKeys string `json:"surrogateKeys,omitempty" yaml:"surrogate_keys,omitempty"`
 	Mode          string `json:"mode" yaml:"mode"` // hard, soft or all
 	Status        int    `json:"status" yaml:"status"`
 }

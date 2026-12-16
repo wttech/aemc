@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -93,4 +94,47 @@ func TestInstanceBasicCredentialsUnchanged(t *testing.T) {
 	require.NoError(t, err)
 	body, _ := io.ReadAll(response.RawBody())
 	assert.Equal(t, "admin:secret", string(body))
+}
+
+// A redirect to another host gets no credentials, as net/http drops the Authorization header there; a redirect within
+// the instance's host keeps them.
+func TestInstanceCredentialsStayWithTheInstanceHost(t *testing.T) {
+	t.Parallel()
+	var leaked atomic.Value
+	leaked.Store("")
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		leaked.Store(r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte("elsewhere"))
+	}))
+	t.Cleanup(elsewhere.Close)
+	// the same server under another host name, so the redirect leaves the instance's host
+	otherHost := strings.Replace(elsewhere.URL, "127.0.0.1", "localhost", 1)
+	aem := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/away":
+			http.Redirect(w, r, otherHost+"/", http.StatusFound)
+		case "/within":
+			http.Redirect(w, r, "/echo", http.StatusFound)
+		default:
+			_, _ = w.Write([]byte(r.Header.Get("Authorization")))
+		}
+	}))
+	t.Cleanup(aem.Close)
+
+	for name, credentials := range map[string]instance.Credentials{
+		"basic":  instance.BasicCredentials{User: "admin", Password: "secret"},
+		"bearer": instance.BearerCredentials{Token: "token"},
+	} {
+		i := pkg.DefaultAEM().InstanceManager().NewWithCredentials("remote_author", aem.URL, credentials)
+
+		leaked.Store("")
+		_, err := i.HTTP().Request().Get("/away")
+		require.NoError(t, err, name)
+		assert.Empty(t, leaked.Load(), "%s credentials sent to another host", name)
+
+		response, err := i.HTTP().Request().Get("/within")
+		require.NoError(t, err, name)
+		body, _ := io.ReadAll(response.RawBody())
+		assert.NotEmpty(t, string(body), "%s credentials kept within the instance's host", name)
+	}
 }

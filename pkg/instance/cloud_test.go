@@ -9,9 +9,9 @@ import (
 func TestParseCloudHost(t *testing.T) {
 	t.Parallel()
 
-	host, ok := ParseCloudHost("author-p116014-e2270048.adobeaemcloud.com")
+	host, ok := ParseCloudHost("author-p123-e456.adobeaemcloud.com")
 	assert.True(t, ok)
-	assert.Equal(t, CloudHost{Service: CloudServiceAuthor, ProgramID: "116014", EnvironmentID: "2270048"}, host)
+	assert.Equal(t, CloudHost{Service: CloudServiceAuthor, ProgramID: "123", EnvironmentID: "456"}, host)
 	assert.Equal(t, RoleAuthor, host.Role())
 
 	host, ok = ParseCloudHost("preview-p1-e2-cmstg.adobeaemcloud.com")

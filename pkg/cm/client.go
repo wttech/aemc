@@ -1,4 +1,4 @@
-// Package cloudmanager is the anti-corruption layer (Evans) over the Adobe Cloud Manager API:
+// Package cm is the anti-corruption layer (Evans) over the Adobe Cloud Manager API:
 // only this package knows its JSON, link relations and status strings. It follows HAL links from one entry URL, as Adobe's own SDK does,
 // instead of building URLs. It takes its configuration through Options, so it does not depend on the facade.
 package cm
@@ -240,12 +240,20 @@ func errorDetail(body string) string {
 			Name   string `json:"name"`
 			Reason string `json:"reason"`
 		} `json:"invalidParams"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
 	}
 	if json.Unmarshal([]byte(body), &parsed) == nil {
 		for _, detail := range []string{parsed.Title, parsed.Message, parsed.ErrorMessage} {
 			if detail != "" {
 				for _, param := range parsed.InvalidParams {
 					detail += fmt.Sprintf(" %s: %s.", param.Name, param.Reason)
+				}
+				for _, cause := range parsed.Errors {
+					if cause.Message != "" {
+						detail += " (" + cause.Message + ")"
+					}
 				}
 				return detail
 			}

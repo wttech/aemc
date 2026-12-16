@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/samber/lo"
 	log "github.com/sirupsen/logrus"
+	"github.com/wttech/aemc/pkg/cfg"
 	"github.com/wttech/aemc/pkg/common/lox"
 	"github.com/wttech/aemc/pkg/instance"
 	"golang.org/x/exp/maps"
@@ -177,7 +178,8 @@ func (im *InstanceManager) credentialsFromConfig(id string, urlCredentials insta
 	key := fmt.Sprintf("instance.config.%s", id)
 	if cv.IsSet(key + ".credentials") {
 		if cv.IsSet(key+".user") || cv.IsSet(key+".password") {
-			return nil, fmt.Errorf("set either 'credentials' or 'user' and 'password', not both")
+			return nil, fmt.Errorf("set either 'credentials' or 'user' and 'password', not both; with 'credentials', the variables of the user and password are '%s' and '%s' instead of '%s' and '%s'",
+				cfg.EnvVar(key+".credentials.user"), cfg.EnvVar(key+".credentials.password"), cfg.EnvVar(key+".user"), cfg.EnvVar(key+".password"))
 		}
 		settings := cv.GetStringMap(key + ".credentials")
 		for name := range settings {

@@ -29,3 +29,16 @@ func TestRedirectWithin(t *testing.T) {
 	assert.ErrorContains(t, check(request("https://elsewhere.example/"), nil), "refusing to send the credentials")
 	assert.ErrorContains(t, check(request("https://author-p1-e2.example/x"), make([]*http.Request, 10)), "10 redirects")
 }
+
+func TestKeepsCredentials(t *testing.T) {
+	t.Parallel()
+	target := func(address string) *url.URL {
+		parsed, _ := url.Parse(address)
+		return parsed
+	}
+	assert.True(t, KeepsCredentials("http://aem.example:4502", target("http://AEM.example:4502/content.json")))
+	assert.True(t, KeepsCredentials("http://aem.example:4502", target("https://aem.example/content.json")), "an upgrade to HTTPS on the same host")
+	assert.False(t, KeepsCredentials("https://aem.example", target("http://aem.example/content.json")), "a downgrade to plain HTTP")
+	assert.False(t, KeepsCredentials("https://aem.example", target("https://login.example/")), "another host")
+	assert.True(t, KeepsCredentials("https://publish-p1-e2.example", target("https://author-p1-e2.example/devconsole"), "author-p1-e2.example"), "a trusted host")
+}

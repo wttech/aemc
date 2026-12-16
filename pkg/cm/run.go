@@ -147,7 +147,7 @@ func (r Runner) Run(ctx context.Context, pipeline Pipeline, opts RunOptions) (Pi
 		// started by someone else in the meantime
 		current, readErr := client.CurrentExecution(ctx, pipeline)
 		if readErr != nil || current == nil {
-			return notStarted(ctx, client, pipeline, run, opts, &PipelineBusyError{Pipeline: pipeline.Name})
+			return notStarted(ctx, client, pipeline, run, opts, &PipelineBusyError{Pipeline: pipeline.Name, Refusal: err})
 		}
 		attached, busyErr := whenBusy(pipeline, *current, opts, identity)
 		attached.PreviousRef, attached.RestoreRef = run.PreviousRef, run.RestoreRef

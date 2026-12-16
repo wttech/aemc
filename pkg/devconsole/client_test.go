@@ -99,6 +99,27 @@ func TestClientActions(t *testing.T) {
 	assert.ErrorContains(t, err, "AEM Developer Console")
 }
 
+// Adobe behavior devconsole-action-in-progress: repeating an action while its job runs is refused with the job's
+// Kubernetes conflict inside the message, while the release state does not show it yet.
+func TestClientActionInProgress(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":false,"message":"Failed, unable to launch job: statusMessage: HTTP-Code: 409\nMessage: Unknown API Status Code! | Body: \"{\\\"kind\\\":\\\"Status\\\",\\\"status\\\":\\\"Failure\\\",\\\"message\\\":\\\"jobs.batch \\\\\\\"hibernation-cm-p1-e2\\\\\\\" already exists\\\",\\\"reason\\\":\\\"AlreadyExists\\\",\\\"code\\\":409}\""}`))
+	}))
+	t.Cleanup(server.Close)
+	client := &Client{BaseURL: server.URL, HTTP: http.DefaultClient, InProgressReasons: []string{"AlreadyExists"}}
+
+	err := client.Hibernate(context.Background())
+	assert.ErrorIs(t, err, ErrInProgress)
+	assert.ErrorIs(t, client.Dehibernate(context.Background()), ErrInProgress)
+
+	unaware := &Client{BaseURL: server.URL, HTTP: http.DefaultClient}
+	err = unaware.Hibernate(context.Background())
+	assert.NotErrorIs(t, err, ErrInProgress, "only a configured reason tells an action in progress")
+	assert.ErrorContains(t, err, "refused")
+}
+
 func TestClientSendsCredentialsOnlyToAPI(t *testing.T) {
 	t.Parallel()
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

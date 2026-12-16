@@ -98,7 +98,8 @@ func (e CloudEnvironment) client() *devconsole.Client {
 			Transport: e.instance.HTTP().Transport(),
 			Timeout:   cv.GetDuration("instance.cloud.devconsole.timeout"),
 		},
-		States: devconsoleStates(cv),
+		States:            devconsoleStates(cv),
+		InProgressReasons: cv.GetStringSlice("instance.cloud.release.in_progress_reasons"),
 	}
 }
 
@@ -134,7 +135,10 @@ func (e CloudEnvironment) Hibernate() (bool, error) {
 		return false, nil
 	}
 	log.Infof("environment '%s' > hibernating", e.Name())
-	if err := e.client().Hibernate(context.Background()); err != nil {
+	if err := e.client().Hibernate(context.Background()); errors.Is(err, devconsole.ErrInProgress) {
+		log.Infof("environment '%s' > already hibernating", e.Name())
+		return false, nil
+	} else if err != nil {
 		return false, fmt.Errorf("environment '%s' > %w", e.Name(), err)
 	}
 	return true, nil
@@ -156,7 +160,10 @@ func (e CloudEnvironment) Dehibernate() (bool, error) {
 		return false, nil
 	}
 	log.Infof("environment '%s' > dehibernating", e.Name())
-	if err := e.client().Dehibernate(context.Background()); err != nil {
+	if err := e.client().Dehibernate(context.Background()); errors.Is(err, devconsole.ErrInProgress) {
+		log.Infof("environment '%s' > already waking", e.Name())
+		return false, nil
+	} else if err != nil {
 		return false, fmt.Errorf("environment '%s' > %w", e.Name(), err)
 	}
 	return true, nil

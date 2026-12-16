@@ -397,7 +397,7 @@ Command `certificate add` supports certificates in PEM and DER formats.
 
 ## AEM as a Cloud Service Hibernation
 
-Sandbox environments hibernate when unused. AEM Compose puts them to sleep and wakes them, acting once per environment for the selected instances:
+Sandbox environments hibernate when unused. AEM Compose puts them to sleep and wakes them, acting once per environment for the selected instances; repeating either while it runs is not an error:
 
 ```shell
 aem instance hibernate --await

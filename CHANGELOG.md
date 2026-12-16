@@ -5,6 +5,10 @@ How to move a project from one major version to the next is described in [UPGRAD
 
 ## [Unreleased]
 
+### Added
+
+- `aem cloudmanager pipeline run --mode emergency` starts a production pipeline in Adobe's emergency mode, which skips the security and performance tests where Adobe has enabled it for the program; a running execution in another mode is not followed, and executions show their mode. See [guide](docs/cloudmanager.md#running-pipelines-from-ci).
+
 ## [3.1.0] - 2026-12-16
 
 ### Added

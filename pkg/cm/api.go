@@ -140,11 +140,22 @@ func (c *Client) CurrentExecution(ctx context.Context, pipeline Pipeline) (*Exec
 	return execution, nil
 }
 
-// StartExecution starts a pipeline; ErrBusy when it already runs one.
-func (c *Client) StartExecution(ctx context.Context, pipeline Pipeline) (*Execution, error) {
+// StartExecution starts a pipeline in a mode, or in the one Cloud Manager picks when mode is empty; ErrBusy when it already runs one.
+func (c *Client) StartExecution(ctx context.Context, pipeline Pipeline, mode string) (*Execution, error) {
 	href, err := c.Follow(pipeline.Links, "execution", nil)
 	if err != nil {
 		return nil, err
+	}
+	if mode != "" {
+		// the link has no template for the mode, so it is added to the followed link (as Adobe's own SDK does)
+		parsed, err := url.Parse(href)
+		if err != nil {
+			return nil, fmt.Errorf("cannot parse the link to start pipeline '%s': %w", pipeline.Name, err)
+		}
+		query := parsed.Query()
+		query.Set("pipelineExecutionMode", mode)
+		parsed.RawQuery = query.Encode()
+		href = parsed.String()
 	}
 	execution := new(Execution)
 	if err := c.Put(ctx, href, map[string]any{}, execution); err != nil {

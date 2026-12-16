@@ -210,7 +210,8 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			"With '--ref' the build phases are pointed at that branch or tag first; the previous ref is in the output field 'previousRef'.\n" +
 			"With '--publish' a directory is published to the Cloud Manager git first and exactly that commit is built, also when the push itself started the pipeline; " +
 			"a busy pipeline gets nothing pushed, unless '--if-busy wait' or 'cancel' frees it first.\n" +
-			"For CI jobs that may be repeated, '--if-busy attach-own' follows the execution an earlier attempt of the same credentials started.",
+			"For CI jobs that may be repeated, '--if-busy attach-own' follows the execution an earlier attempt of the same credentials started.\n" +
+			"'--mode emergency' skips the security and performance tests of a production pipeline, where Adobe has enabled it for the program; a running execution in another mode is not followed.",
 		Run: func(cmd *cobra.Command, args []string) {
 			ref, _ := cmd.Flags().GetString("ref")
 			refRestore, _ := cmd.Flags().GetString("ref-restore")
@@ -219,6 +220,16 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 			if !lo.Contains(cm.IfBusyValues(), ifBusy) {
 				c.Error(fmt.Errorf("flag 'if-busy' must be one of: %s", strings.Join(cm.IfBusyValues(), ", ")))
 				return
+			}
+			mode := ""
+			if cmd.Flags().Changed("mode") {
+				value, _ := cmd.Flags().GetString("mode")
+				parsed, err := cm.ParseMode(value)
+				if err != nil {
+					c.Error(fmt.Errorf("flag 'mode' %w", err))
+					return
+				}
+				mode = parsed
 			}
 			if cmd.Flags().Changed("auto-advance") && !await {
 				c.Error(fmt.Errorf("flag 'auto-advance' needs '--await', as steps are advanced while the execution is awaited"))
@@ -253,7 +264,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 				return
 			}
 			commit, _ := cmd.Flags().GetString("commit")
-			opts := cm.RunOptions{Ref: ref, Commit: commit, IfBusy: ifBusy, RefRestore: refRestore, BusyTimeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout")}
+			opts := cm.RunOptions{Ref: ref, Commit: commit, IfBusy: ifBusy, RefRestore: refRestore, BusyTimeout: c.durationFlag(cmd, "timeout", "cm.execution.timeout"), Mode: mode}
 			publication, ok := c.cmRunPublish(ctx, cmd, client, pipeline, opts)
 			if !ok {
 				return
@@ -319,6 +330,7 @@ func (c *CLI) cmPipelineRunCmd() *cobra.Command {
 	cmd.Flags().String("ref-restore", "", "Point the pipeline back at a ref once the execution is over (needs '--ref' and '--await' until finished); alone, at the ref this run changed, with '=<ref>' at that ref, also when a retried job did not change it")
 	cmd.Flags().Lookup("ref-restore").NoOptDefVal = cm.RefRestorePrevious
 	cmd.Flags().Bool("await", false, "Wait for the execution (see '--until')")
+	cmd.Flags().String("mode", "", fmt.Sprintf("Pipeline execution mode: %s (default: Cloud Manager's own); 'emergency' needs Adobe to enable it for the program", strings.Join(cm.ModeValues(), ", ")))
 	cmd.Flags().String("if-busy", cm.IfBusyFail, fmt.Sprintf("What to do when the pipeline already runs: %s ('wait' starts once it has ended, within '--timeout'; 'cancel' stops it, whoever started it)", strings.Join(cm.IfBusyValues(), ", ")))
 	c.executionAwaitFlags(cmd)
 	return cmd

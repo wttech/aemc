@@ -31,7 +31,9 @@ func TestTemplatesUseNoSectionEnvVar(t *testing.T) {
 
 	files, err := filepath.Glob("../project/*/aem/default/etc/aem.yml")
 	require.NoError(t, err)
-	files = append(files, "../../aem/default/etc/aem.yml", readmeFile)
+	docs, err := filepath.Glob("../../docs/*.md")
+	require.NoError(t, err)
+	files = append(append(files, "../../aem/default/etc/aem.yml", "../../README.md"), docs...)
 	// a variable read in '${...}', or set as in 'NAME: value', 'NAME=value' or 'export NAME'
 	variable := regexp.MustCompile(`(?m)\$\{(AEM_[A-Z0-9_]+)|^\s*(?:export\s+)?(AEM_[A-Z0-9_]+)\s*[:=]`)
 	for _, file := range files {

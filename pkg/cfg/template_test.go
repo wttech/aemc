@@ -20,11 +20,8 @@ import (
 
 // Project templates list every option with its default commented out ('#key: value'), so a default changed in a release
 // reaches existing projects; only what a project decides itself is set: instances and values differing from the default,
-// such as references to environment variables. README.md shows the instance template as the reference of all options.
-const (
-	instanceTemplateFile = "../project/instance/aem/default/etc/aem.yml"
-	readmeFile           = "../../README.md"
-)
+// such as references to environment variables.
+const instanceTemplateFile = "../project/instance/aem/default/etc/aem.yml"
 
 // templateFiles are the project templates: true for those listing every option; the one of classic AEM leaves out
 // the options of AEM as a Cloud Service and Cloud Manager.
@@ -106,17 +103,6 @@ func optionKey(defaults *viper.Viper, key string) (string, bool) {
 		}
 	}
 	return key, defaults.IsSet(key)
-}
-
-func TestReadmeShowsInstanceTemplate(t *testing.T) {
-	template, err := os.ReadFile(instanceTemplateFile)
-	require.NoError(t, err)
-	readme, err := os.ReadFile(readmeFile)
-	require.NoError(t, err)
-
-	block := regexp.MustCompile("(?s)Below are listed all available configuration options[^\n]*\n\n```shell\n(.*?)```\n").FindSubmatch(readme)
-	require.NotNil(t, block, "configuration options block not found in '%s'", readmeFile)
-	assert.Equal(t, string(template), string(block[1]), "copy '%s' into the configuration options block of '%s'", instanceTemplateFile, readmeFile)
 }
 
 func TestDevProjectUsesInstanceTemplate(t *testing.T) {

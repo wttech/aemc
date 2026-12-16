@@ -180,6 +180,13 @@ The API is undocumented and its base path names an expiry date that has passed w
 - Handled in: `Tier.Phase` (`pkg/devconsole/client.go`); awaiting can stop at the tiers it needs.
 - Tests: `TestTierPhase`, `TestClientStatus`, `TestReleaseHibernating`
 
+### `devconsole-action-in-progress`
+
+A hibernation or wake-up repeated while its job runs is refused with `ok: false` and the job's Kubernetes conflict inside the message (`HTTP-Code: 409`, `AlreadyExists`), while the release state does not show it yet.
+
+- Handled in: `act` (`pkg/devconsole/client.go`) turns a refusal naming one of `instance.cloud.release.in_progress_reasons` into `ErrInProgress`; `CloudEnvironment.Hibernate` and `Dehibernate` (`pkg/cloud_environment.go`) take it as already on the way, so a repeated command is not an error.
+- Tests: `TestClientActionInProgress`
+
 ## AEM Developer Console API of a Rapid Development Environment
 
 ### `rde-update-retry-after`

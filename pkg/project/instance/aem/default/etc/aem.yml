@@ -276,6 +276,8 @@ instance:
           #starting: ["starting"]
           #stopped: ["stopped"]
           #updating: ["updating"]
+      # Parts of a refused hibernation or wake-up telling that the same one already runs, so repeating it is not an error
+      #in_progress_reasons: ["AlreadyExists"]
     # Text of the page AEM shows instead of content while the environment is hibernated
     #hibernation:
       #marker: "hibernated"

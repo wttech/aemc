@@ -26,7 +26,12 @@ type Client struct {
 	HTTP *http.Client
 	// States judge the states the API reports.
 	States States
+	// InProgressReasons are parts of a refusal telling that the same action already runs (Adobe behavior devconsole-action-in-progress).
+	InProgressReasons []string
 }
+
+// ErrInProgress tells that an action was refused as the same one already runs, e.g. a hibernation repeated before the release shows it.
+var ErrInProgress = errors.New("the same action is already in progress")
 
 // States are the configured state sets of a release and its tiers, so a state Adobe adds is judged by configuration, not by code.
 type States struct {
@@ -158,6 +163,11 @@ func (c *Client) act(ctx context.Context, path string) error {
 		return err
 	}
 	if !response.OK {
+		for _, reason := range c.InProgressReasons {
+			if reason != "" && strings.Contains(response.Message, reason) {
+				return fmt.Errorf("AEM Developer Console API refused '%s': %w", path, ErrInProgress)
+			}
+		}
 		return fmt.Errorf("AEM Developer Console API refused '%s': %s", path, response.Message)
 	}
 	return nil

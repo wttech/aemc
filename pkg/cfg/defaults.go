@@ -129,6 +129,7 @@ func (c *Config) setDefaults() {
 	v.SetDefault("instance.cloud.release.tier.state.starting", []string{"starting"})
 	v.SetDefault("instance.cloud.release.tier.state.stopped", []string{"stopped"})
 	v.SetDefault("instance.cloud.release.tier.state.updating", []string{"updating"})
+	v.SetDefault("instance.cloud.release.in_progress_reasons", []string{"AlreadyExists"})
 	v.SetDefault("instance.cloud.hibernation.marker", "hibernated")
 	v.SetDefault("instance.cloud.dehibernate.auto", false)
 

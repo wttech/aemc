@@ -1,4 +1,4 @@
-// Package cloudmanager is the anti-corruption layer (Evans) over the Adobe Cloud Manager API:
+// Package cm is the anti-corruption layer (Evans) over the Adobe Cloud Manager API:
 // only this package knows its JSON, link relations and status strings. It follows HAL links from one entry URL, as Adobe's own SDK does,
 // instead of building URLs. It takes its configuration through Options, so it does not depend on the facade.
 package cm

@@ -18,7 +18,7 @@ func (c *CLI) cmRDECmd() *cobra.Command {
 		Use:   "rde",
 		Short: "Develop on a Rapid Development Environment",
 		Long: "Install artifacts on a Rapid Development Environment (RDE), read what it has installed and follow its logs, as Adobe's 'aio aem rde' plugin does.\n" +
-			"The RDE is the environment named with '--environment' or 'cm.environment.default'. Its API is undocumented; see README, section Rapid Development Environments.",
+			"The RDE is the environment named with '--environment' or 'cm.environment.default'. Its API is undocumented; see 'Rapid Development Environments' in docs/cloudmanager.md of AEM Compose.",
 	}
 	cmd.AddCommand(c.cmRDEStatusCmd())
 	cmd.AddCommand(c.cmRDEHistoryCmd())

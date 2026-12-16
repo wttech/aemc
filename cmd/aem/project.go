@@ -64,7 +64,7 @@ func (c *CLI) projectScaffoldCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().String(projectKindFlag, project.KindAuto, fmt.Sprintf("Type of AEM to work with (%s)", strings.Join(project.KindStrings(), "|")))
-	cmd.Flags().String(projectRunnerFlag, string(project.RunnerDefault), fmt.Sprintf("Tool running the project tasks and installing its tools (%s); see README for a comparison", strings.Join(project.RunnerStrings(), "|")))
+	cmd.Flags().String(projectRunnerFlag, string(project.RunnerDefault), fmt.Sprintf("Tool running the project tasks and installing its tools (%s); see 'Choosing a task runner' in docs/project.md of AEM Compose for a comparison", strings.Join(project.RunnerStrings(), "|")))
 	return cmd
 }
 

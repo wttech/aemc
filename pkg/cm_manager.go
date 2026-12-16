@@ -83,7 +83,7 @@ func (m *CloudManager) credentials() (cm.Credentials, error) {
 			settings[name] = cv.Get(key + "." + name) // honours environment variable overrides
 		}
 	} else if settings = oauthEnvCredentials(); settings == nil {
-		return nil, fmt.Errorf("set '%s' or the variables %s to reach Cloud Manager (see README, section Cloud Manager)", key, strings.Join(lo.Map(oauthEnvVars, func(v [2]string, _ int) string { return v[1] }), ", "))
+		return nil, fmt.Errorf("set '%s' or the variables %s to reach Cloud Manager (see 'Getting a Cloud Manager credential' in docs/cloudmanager.md of AEM Compose)", key, strings.Join(lo.Map(oauthEnvVars, func(v [2]string, _ int) string { return v[1] }), ", "))
 	}
 	credentials, err := cm.ParseCredentials(settings)
 	if err != nil {

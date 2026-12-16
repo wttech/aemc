@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	nurl "net/url"
 	"strings"
 
 	log "github.com/sirupsen/logrus"
 
+	"github.com/wttech/aemc/pkg/common/httpx"
 	"github.com/wttech/aemc/pkg/ims"
 	"github.com/wttech/aemc/pkg/instance"
 )
@@ -35,7 +37,7 @@ func (t *instanceTransport) RoundTrip(request *http.Request) (*http.Response, er
 }
 
 func (t *instanceTransport) authorize(request *http.Request) (*http.Response, error) {
-	if request.Header.Get("Authorization") != "" {
+	if request.Header.Get("Authorization") != "" || !t.keepsCredentials(request.URL) {
 		return t.base.RoundTrip(request)
 	}
 	credentials := t.instance.Credentials()
@@ -70,6 +72,19 @@ func (t *instanceTransport) authorize(request *http.Request) (*http.Response, er
 	}
 	closeBody(response)
 	return nil, unauthorizedError(credentials.Type())
+}
+
+// keepsCredentials limits the credentials to the instance's host, and for AEM as a Cloud Service also to the author of
+// its environment, which serves the AEM Developer Console API for every tier. A redirect elsewhere gets none,
+// as net/http drops the Authorization header there, but this transport would add them again.
+func (t *instanceTransport) keepsCredentials(target *nurl.URL) bool {
+	var trusted []string
+	if host, ok := t.instance.CloudHost(); ok {
+		if author, err := nurl.Parse(host.AuthorURL()); err == nil {
+			trusted = append(trusted, author.Hostname())
+		}
+	}
+	return httpx.KeepsCredentials(t.instance.HTTP().BaseURL(), target, trusted...)
 }
 
 func (t *instanceTransport) sendWithToken(request *http.Request, source *ims.CachedSource) (*http.Response, error) {

@@ -49,3 +49,23 @@ func RedirectWithin(base string) func(*http.Request, []*http.Request) error {
 		return nil
 	}
 }
+
+// KeepsCredentials tells whether a request to target may carry credentials meant for base: its host name or one of the
+// trusted ones, and not plain HTTP when base is HTTPS. Ports do not matter, so moving from HTTP to HTTPS on the same host
+// keeps them, as net/http keeps the Authorization header on a redirect within a host.
+func KeepsCredentials(base string, target *url.URL, trusted ...string) bool {
+	parsed, err := url.Parse(base)
+	if err != nil || target == nil {
+		return false
+	}
+	if strings.EqualFold(parsed.Scheme, "https") && !strings.EqualFold(target.Scheme, "https") {
+		return false
+	}
+	host := strings.ToLower(target.Hostname())
+	for _, allowed := range append([]string{parsed.Hostname()}, trusted...) {
+		if host != "" && host == strings.ToLower(allowed) {
+			return true
+		}
+	}
+	return false
+}

@@ -1,0 +1,25 @@
+#!/usr/bin/env sh
+#MISE description="Print the release notes of a version: its section of CHANGELOG.md, with links into the repository pinned to the version's tag"
+#USAGE arg "<version>" help="Released version without the leading v, e.g. 3.1.0"
+
+set -e
+
+VERSION="$1"
+REPOSITORY_URL="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-wttech/aemc}"
+
+# The section runs from the version's heading to the next one, which is left out with the heading itself
+NOTES=$(awk -v heading="## [$VERSION]" '
+  index($0, heading) == 1 { found = 1; next }
+  found && /^## / { exit }
+  found { print }
+' CHANGELOG.md)
+
+if [ -z "$(printf '%s' "$NOTES" | tr -d '[:space:]')" ]; then
+    echo "CHANGELOG.md has no section '## [$VERSION]'; add it before releasing" >&2
+    exit 1
+fi
+
+# Release notes are shown outside the repository, so a relative link would point nowhere
+printf '%s\n' "$NOTES" \
+  | sed -E "s#\]\(([^)#:][^):]*)\)#](${REPOSITORY_URL}/blob/v${VERSION}/\1)#g" \
+  | sed -e '/./,$!d'

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guide for coding agents. Usage and configuration are in [README.md](README.md), setup and releasing in [DEVELOPMENT.md](DEVELOPMENT.md).
+Guide for coding agents. Usage and configuration are in [README.md](README.md), Cloud Manager in [docs/cloudmanager.md](docs/cloudmanager.md), setup and releasing in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Commands
 

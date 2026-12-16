@@ -240,12 +240,20 @@ func errorDetail(body string) string {
 			Name   string `json:"name"`
 			Reason string `json:"reason"`
 		} `json:"invalidParams"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
 	}
 	if json.Unmarshal([]byte(body), &parsed) == nil {
 		for _, detail := range []string{parsed.Title, parsed.Message, parsed.ErrorMessage} {
 			if detail != "" {
 				for _, param := range parsed.InvalidParams {
 					detail += fmt.Sprintf(" %s: %s.", param.Name, param.Reason)
+				}
+				for _, cause := range parsed.Errors {
+					if cause.Message != "" {
+						detail += " (" + cause.Message + ")"
+					}
 				}
 				return detail
 			}

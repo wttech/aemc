@@ -78,9 +78,14 @@ type PipelineBusyError struct {
 	Pipeline  string
 	Execution *Execution
 	Reason    string
+	// Refusal is Cloud Manager's answer to a start it refused while no execution runs, e.g. as an environment is updating (Adobe behavior cm-start-refused-idle)
+	Refusal error
 }
 
 func (e *PipelineBusyError) Error() string {
+	if e.Execution == nil && e.Refusal != nil {
+		return fmt.Sprintf("pipeline %s cannot start an execution now, although none runs: %s; try again later, e.g. once its environment is ready ('aem cloudmanager environment await')", fmtx.Quote(e.Pipeline), e.Refusal)
+	}
 	message := fmt.Sprintf("pipeline %s is busy", fmtx.Quote(e.Pipeline))
 	if e.Execution != nil {
 		message += fmt.Sprintf(" with execution '%s' (%s)", e.Execution.ID, e.Execution.Status)

@@ -444,6 +444,21 @@ func TestCloudManagerRunBusyOnStart(t *testing.T) {
 	assert.ErrorContains(t, err, "not by these credentials")
 }
 
+// Cloud Manager refuses a start also when no execution runs, e.g. while the pipeline's environment is updating:
+// its reason is told instead of the advice for a pipeline busy with another execution.
+func TestCloudManagerRunStartRefusedWithoutExecution(t *testing.T) {
+	t.Parallel()
+	f := newCMFixture(t, map[string][]cmReply{
+		"GET " + cmExecutionPath: idle(),
+		"PUT " + cmExecutionPath: {{status: http.StatusPreconditionFailed, body: `{"type":"http://ns.adobe.com/adobecloud/cannot-start-execution","status":412,"title":"Cannot start execution",` +
+			`"errors":[{"code":"CANNOT_START_EXECUTION_ENVIRONMENT_INVALID_STATE","message":"Cannot start execution: programId=1, pipelineId=11, environmentId=21, reason='The environment is in an invalid state, status=UPDATING.'"}]}`}},
+	})
+	_, err := f.run(cm.RunOptions{IfBusy: cm.IfBusyFail})
+	assert.Equal(t, cm.ExitStatusBusy, exitStatus(err), "worth a retry later")
+	assert.ErrorContains(t, err, "status=UPDATING")
+	assert.NotContains(t, err.Error(), "--if-busy", "no execution runs to wait for or follow")
+}
+
 func TestCloudManagerRunRetriesRefusedStart(t *testing.T) {
 	t.Parallel()
 	f := newCMFixture(t, map[string][]cmReply{

@@ -29,6 +29,13 @@ A pipeline cannot be changed while an execution runs, even once its build is ove
 - Handled in: `RefGuard` (`pkg/cm/ref_guard.go`) restores a ref only after the execution ends. A newer execution started right after is the same lock: the ref is left to it, and only other failures to restore are errors.
 - Tests: `TestCloudManagerRefGuardNotRestoredWhileRunning`, `TestCloudManagerRefGuardLeavesRefToNewerExecution`, `TestCloudManagerRefGuardRestoreFailureIsError`
 
+### `cm-start-refused-idle`
+
+A start is refused with 412, as for a pipeline running an execution, also when none runs, e.g. while the pipeline's environment is updating after a variable change (`CANNOT_START_EXECUTION_ENVIRONMENT_INVALID_STATE`, `status=UPDATING`). The reason is only in the problem's `errors[].message`.
+
+- Handled in: `PipelineBusyError` (`pkg/cm/errors.go`) tells Cloud Manager's reason instead of the advice for a busy pipeline; `errorDetail` (`pkg/cm/client.go`) reads `errors[].message`.
+- Tests: `TestCloudManagerRunStartRefusedWithoutExecution`
+
 ### `cm-execution-user`
 
 `execution.user` of an execution started through the API is the `user_id` claim of the access token, e.g. `<id>@techacct.adobe.com`.

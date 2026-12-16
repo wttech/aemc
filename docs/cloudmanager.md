@@ -22,7 +22,7 @@ aem cm environment variable save --environment acme-dev --input-file variables/d
 aem cm environment log tail --environment acme-dev --service publish --name aemerror
 ```
 
-Programs, environments and pipelines are named by name or ID. Defaults spare the flags; like every option, they can come from environment variables, e.g. `AEM_CM_PIPELINE_DEFAULT` (all options: [configuration](../README.md#configuration)):
+Programs, environments and pipelines are named by name or ID. Defaults spare the flags; like every option, they can come from environment variables, e.g. `AEM_CM_PIPELINE_DEFAULT` (all options: [configuration](configuration.md)):
 
 ```yaml
 cm:

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guide for coding agents. Usage and configuration are in [README.md](README.md), Cloud Manager in [docs/cloudmanager.md](docs/cloudmanager.md), setup and releasing in [DEVELOPMENT.md](DEVELOPMENT.md).
+Guide for coding agents. Usage is in [README.md](README.md) and the guides in [docs](docs) it lists, setup and releasing in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Commands
 
@@ -15,7 +15,7 @@ Guide for coding agents. Usage and configuration are in [README.md](README.md), 
 
 ## Configuration
 
-- Every option has a default in `pkg/cfg/defaults.go` and is listed, with a comment, in the project templates `pkg/project/*/aem/default/etc/aem.yml`, commented out as `#key: value` unless the template sets another value, so a changed default reaches existing projects. README and `aem/default/etc/aem.yml` copy the instance template. Tests in `pkg/cfg` enforce all of it.
+- Every option has a default in `pkg/cfg/defaults.go` and is listed, with a comment, in the project templates `pkg/project/*/aem/default/etc/aem.yml`, commented out as `#key: value` unless the template sets another value, so a changed default reaches existing projects. `aem/default/etc/aem.yml` copies the instance template, and the docs link it as the reference of all options. Tests in `pkg/cfg` enforce all of it.
 - Adobe's contract (statuses, states, paths, reasons of refusals) is configuration, not code: a value Adobe adds is handled by a config change, and a value no set names is never taken as success.
 - An environment variable sets one option: `AEM_` plus the key with `.` replaced by `_`. A variable named after a section (`AEM_CM_PIPELINE` for `cm.pipeline`) makes viper ignore every option under it, so values silently go missing. Templates and docs therefore name only option variables (`AEM_CM_PIPELINE_DEFAULT`), a test fails otherwise, and aemc warns when such a variable is set. Turning an existing option into a section breaks every user who sets its variable.
 
